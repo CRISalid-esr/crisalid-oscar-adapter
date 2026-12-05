@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crisalid-oscar-adapter — Product Brief</title>
+<style>
+:root{--ink:#1d2433;--muted:#5b6475;--line:#dde2ea;--bg:#f7f8fb;--card:#fff;--accent:#2f5fb3;--accent-soft:#e8eefa;--ok:#2e7d4f;--no:#a33b3b}
+@media (prefers-color-scheme:dark){:root{--ink:#e6e9ef;--muted:#a0a8b8;--line:#2e3542;--bg:#141821;--card:#1b2030;--accent:#7fa6ee;--accent-soft:#22304d;--ok:#6cc58f;--no:#e08585}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:2.5rem 1.25rem 1.75rem}
+.wrap{max-width:60rem;margin:0 auto}
+.kicker{color:var(--accent);font-weight:600;letter-spacing:.06em;text-transform:uppercase;font-size:.78rem}
+h1{margin:.3rem 0 .5rem;font-size:2rem;line-height:1.2}
+.meta{color:var(--muted);font-size:.9rem}
+nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
+nav .wrap{display:flex;gap:.25rem;overflow-x:auto;padding:.5rem 1.25rem}
+nav a{white-space:nowrap;color:var(--muted);text-decoration:none;font-size:.88rem;padding:.3rem .6rem;border-radius:.4rem}
+nav a:hover{background:var(--accent-soft);color:var(--accent)}
+main .wrap{padding:1.5rem 1.25rem 4rem}
+section{margin:2.25rem 0}
+h2{font-size:1.3rem;margin:0 0 .75rem;padding-bottom:.35rem;border-bottom:2px solid var(--accent-soft)}
+.summary{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:.5rem;padding:1.25rem 1.5rem;font-size:1.04rem}
+.summary p{margin:.6rem 0}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem 1.15rem}
+.card h3{margin:0 0 .35rem;font-size:1rem}
+.card p{margin:0;color:var(--muted);font-size:.94rem}
+.tag{display:inline-block;font-size:.72rem;font-weight:600;padding:.1rem .45rem;border-radius:.3rem;background:var(--accent-soft);color:var(--accent);margin-bottom:.4rem}
+.alt{display:flex;gap:.75rem;align-items:flex-start;padding:.7rem 0;border-bottom:1px solid var(--line)}
+.alt:last-of-type{border-bottom:0}
+.x{color:var(--no);font-weight:700;flex:none}
+.edge{margin-top:1rem;padding:.9rem 1.1rem;background:var(--accent-soft);border-radius:.5rem}
+.sc{display:grid;grid-template-columns:auto 1fr;gap:.25rem 1rem;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem 1.15rem;margin-bottom:.75rem}
+.sc .id{font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+.sc .h{font-weight:600}
+.sc .d{grid-column:2;color:var(--muted);font-size:.94rem}
+.scope{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr))}
+.scope ul{margin:.25rem 0 0;padding-left:1.1rem}
+.in h3{color:var(--ok)}.out h3{color:var(--no)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:.5rem;overflow:hidden;font-size:.93rem}
+th,td{text-align:left;padding:.6rem .75rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--accent-soft);font-size:.82rem;text-transform:uppercase;letter-spacing:.04em}
+td:first-child{font-weight:700;color:var(--accent);white-space:nowrap}
+.tablewrap{overflow-x:auto}
+figure{margin:1.25rem 0 0;background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem}
+figcaption{color:var(--muted);font-size:.85rem;margin-top:.5rem}
+svg text{font:13px system-ui,sans-serif;fill:var(--ink)}
+svg .box{fill:var(--card);stroke:var(--accent);stroke-width:1.5}
+svg .db{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5}
+svg .coa{fill:none;stroke:var(--accent);stroke-dasharray:5 4}
+svg .arr{stroke:var(--muted);stroke-width:1.5;fill:none;marker-end:url(#a)}
+svg .sm{font-size:11px;fill:var(--muted)}
+a{color:var(--accent)}
+footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:1rem;margin-top:3rem}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<div class="kicker">Product Brief · final</div>
+<h1>crisalid-oscar-adapter</h1>
+<div class="meta">Oscar research project data, exposed in a common target model for the CRISalid knowledge graph · 2026-12-05</div>
+</div></header>
+<nav><div class="wrap">
+<a href="#summary">Summary</a><a href="#problem">Problem</a><a href="#solution">Solution</a><a href="#different">Why this approach</a><a href="#users">Who it serves</a><a href="#success">Success</a><a href="#scope">Scope</a><a href="#vision">Vision</a><a href="#oq">Open questions</a>
+</div></nav>
+<main><div class="wrap">
+
+<section id="summary"><h2>Executive summary</h2>
+<div class="summary">
+<p>crisalid-oscar-adapter (COA) is a public CRISalid repository of code, not data. It defines the target model: the project data model that the import DAG in crisalid-directory-bridge (CDB) requires to feed the knowledge graph, whatever the source (any Oscar instance or another project database). It also provides the tools to convert an institution's Oscar data into that model. Each institution runs COA on its own infrastructure and fills its own intermediate database. No institution data goes into the repository. COA never writes to Oscar, and CDB reads only the intermediate database, never Oscar.</p>
+<p>Institutions use Oscar too differently for a mapping file to work. COA therefore splits the work: the common code (reading Oscar, writing the intermediate database, detecting creations, updates and deletions, refreshing, and LLM extraction of missing fields such as scientific descriptions) are written once. Each institution's IT developer writes only their own transformation, as code, public or private, and runs the adapter in-house at the refresh interval they choose.</p>
+<p>v1 delivers that framework, proven by one first institution implementation. Organisations are passed through for CDB or the graph to match. v1 succeeds when that institution's projects in scope are visible in the graph, stay current at the configured interval, and have their empty scientific descriptions filled from attached files, while the common code holds nothing specific to any institution.</p>
+</div></section>
+
+<section id="problem"><h2>Problem</h2>
+<p>Institutions running Oscar hold research project data (projects, activities, people, partner organisations, funding, attached contracts) that belongs in the CRISalid knowledge graph. Today there is no shared way to get it there.</p>
+<div class="grid">
+<div class="card"><h3>Divergent Oscar usage</h3><p>Oscar's schema is internal, and institutions use it in very different ways: what counts as a project or an activity, typologies, granularity, and how fields are named and used. A single mapping cannot cover all of them.</p></div>
+<div class="card"><h3>CDB must stay decoupled</h3><p>The import DAG in <a href="https://github.com/CRISalid-esr/crisalid-directory-bridge">crisalid-directory-bridge</a> must not depend on Oscar's schema or on one institution's conventions. It must also never reach the primary Oscar database.</p></div>
+<div class="card"><h3>Missing fields</h3><p>Some fields the graph needs are missing from Oscar's structured data and are only found in attached files.</p></div>
+</div>
+<p>Without COA, each institution would write a one-off export, and CDB would need per-institution code.</p>
+</section>
+
+<section id="solution"><h2>Solution</h2>
+<p>A public repository of code, holding no institution data, that covers everything upstream of the CDB DAG for Oscar sources.</p>
+<div class="grid">
+<div class="card"><span class="tag">1</span><h3>The target model, defined here</h3><p>The project data model CDB requires as input, the same for every source system. Each institution fills its own intermediate database in this model. The model is designed with the graph's project model in view, so CDB has little left to transform.</p></div>
+<div class="card"><span class="tag">2</span><h3>Common code</h3><p>Reusable building blocks to read Oscar (read only), write the intermediate database, detect creations, updates and deletions, and run frequent refreshes.</p></div>
+<div class="card"><span class="tag">3</span><h3>A framework for institution logic</h3><p>Each institution writes its own Oscar-to-target transformation as code, not configuration. It can publish that code in the repository or keep it private, without forking.</p></div>
+<div class="card"><span class="tag">4</span><h3>LLM extraction</h3><p>Where required fields are missing, the attached files are sent to an LLM through ILaaS (OpenAI-compatible API) to extract them. The main target is the scientific description fields, which are often empty in Oscar. ILaaS is run by the institution, so file confidentiality is not a COA concern.</p></div>
+</div>
+<figure>
+<svg viewBox="0 0 860 230" width="100%" role="img" aria-label="Data flow from Oscar through COA to the CRISalid graph">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor" style="fill:var(--muted)"/></marker></defs>
+<rect class="coa" x="150" y="10" width="420" height="210" rx="10"/>
+<text x="165" y="32" class="sm">COA (this repository + institution logic)</text>
+<rect class="db" x="10" y="45" width="120" height="50" rx="8"/><text x="70" y="67" text-anchor="middle">Oscar DB</text><text x="70" y="84" text-anchor="middle" class="sm">read only</text>
+<rect class="box" x="10" y="145" width="120" height="50" rx="8"/><text x="70" y="175" text-anchor="middle">Attached files</text>
+<rect class="box" x="175" y="145" width="150" height="50" rx="8"/><text x="250" y="167" text-anchor="middle">LLM extraction</text><text x="250" y="184" text-anchor="middle" class="sm">via ILaaS</text>
+<rect class="box" x="175" y="45" width="150" height="50" rx="8"/><text x="250" y="75" text-anchor="middle">Common code</text>
+<rect class="box" x="360" y="45" width="190" height="50" rx="8"/><text x="455" y="67" text-anchor="middle">Institution logic</text><text x="455" y="84" text-anchor="middle" class="sm">public or private</text>
+<rect class="db" x="360" y="145" width="190" height="50" rx="8"/><text x="455" y="167" text-anchor="middle">Intermediate DB</text><text x="455" y="184" text-anchor="middle" class="sm">target model</text>
+<rect class="box" x="600" y="145" width="100" height="50" rx="8"/><text x="650" y="175" text-anchor="middle">CDB DAG</text>
+<rect class="db" x="730" y="145" width="120" height="50" rx="8"/><text x="790" y="175" text-anchor="middle">CRISalid graph</text>
+<path class="arr" d="M130,70H173"/>
+<path class="arr" d="M130,170H173"/>
+<path class="arr" d="M250,145V97"/>
+<path class="arr" d="M325,70H358"/>
+<path class="arr" d="M455,95V143"/>
+<path class="arr" d="M550,170H598"/>
+<path class="arr" d="M700,170H728"/>
+</svg>
+<figcaption>Each institution's intermediate database is the only thing exposed to CDB and CRISalid. Technical choices are left to the architecture spine.</figcaption>
+</figure>
+</section>
+
+<section id="different"><h2>Why this approach</h2>
+<p>The decision to build is made. This section records why this approach beats the alternatives.</p>
+<div class="card">
+<div class="alt"><span class="x">✕</span><div><strong>CDB reads Oscar directly.</strong> CDB would be coupled to Oscar's internal schema, and the primary Oscar database would be exposed.</div></div>
+<div class="alt"><span class="x">✕</span><div><strong>A shared mapping file.</strong> Institutions use Oscar too differently for configuration to express their logic.</div></div>
+<div class="alt"><span class="x">✕</span><div><strong>One-off exports per institution.</strong> Each one would reinvent reading, change detection and refresh, and each would hand CDB a different format.</div></div>
+</div>
+<div class="edge"><strong>The edge is the split:</strong> what every Oscar institution shares (Oscar reading, writing to the target model, refresh, LLM extraction) is written once, and what differs (meaning, typologies, granularity) stays in each institution's own code.</div>
+</section>
+
+<section id="users"><h2>Who it serves</h2>
+<div class="grid">
+<div class="card"><span class="tag">Primary</span><h3>Institution IT developer</h3><p>Writes and maintains their institution's Oscar-to-target transformation, and deploys and runs the adapter on their own infrastructure. They know their Oscar usage. They want to write only the institution-specific logic and get reading, change detection, refresh and LLM extraction for free.</p></div>
+<div class="card"><span class="tag">Secondary</span><h3>CDB maintainers</h3><p>Consume the intermediate database. They want one stable, versioned model, whatever the institution.</p></div>
+<div class="card"><span class="tag">Tertiary</span><h3>Future Oscar institutions</h3><p>Read the first implementation as a worked example before writing their own.</p></div>
+</div>
+</section>
+
+<section id="success"><h2>Success criteria</h2>
+<div class="sc"><span class="id">SC-1</span><span class="h">First institution in the graph</span><span class="d">The first institution's projects in scope are visible in the CRISalid graph, through CDB. That institution's business rules, in its own logic, define the subset.</span></div>
+<div class="sc"><span class="id">SC-2</span><span class="h">Configurable freshness</span><span class="d">Each institution sets its own refresh interval. Creations, updates and deletions in Oscar all reach the intermediate database at the next refresh. The brief sets no global target.</span></div>
+<div class="sc"><span class="id">SC-3</span><span class="h">Nothing institution-specific in the common code</span><span class="d">The common code holds no conventions of any one institution. A reviewer, or a stub second institution, can show this.</span></div>
+<div class="sc"><span class="id">SC-4</span><span class="h">Scientific descriptions filled</span><span class="d">For projects whose scientific description is empty in Oscar, LLM extraction fills it whenever an attached file holds one.</span></div>
+</section>
+
+<section id="scope"><h2>Scope</h2>
+<div class="scope">
+<div class="card in"><h3>v1 delivers</h3><ul>
+<li>the target model, defined in this repository</li>
+<li>the common code: Oscar reading, intermediate database writing, detection of creations, updates and deletions, refresh</li>
+<li>the framework for institution logic</li>
+<li>one first institution implementation (Paris 1), as a worked example</li>
+<li>LLM extraction of missing fields from attached files, starting with scientific descriptions</li>
+<li>organisations passed through as they are; matching against organisations already in the graph is left to CDB or the graph</li>
+</ul><p style="margin-top:.75rem"><strong>Deployment:</strong> each institution runs the adapter on its own infrastructure.</p></div>
+<div class="card out"><h3>Not in v1</h3><ul>
+<li>other institutions' implementations</li>
+<li>organisation matching</li>
+</ul>
+<h3 style="margin-top:1rem">Out of scope</h3><ul>
+<li>loading data into the graph (CDB's job)</li>
+<li>any change to Oscar or write to its database</li>
+</ul></div>
+</div>
+</section>
+
+<section id="vision"><h2>Vision</h2>
+<p>Other Oscar institutions in the CRISalid community take the first implementation as a starting point, write their own logic, and some publish it back to the repository. Through the target model, CDB keeps a single import path for project data, whatever the institution and whatever the source: any Oscar instance or another project database.</p>
+</section>
+
+<section id="oq"><h2>Open questions</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>#</th><th>Question</th><th>Owner</th><th>Settle before</th></tr></thead>
+<tbody>
+<tr><td>OQ-1</td><td>How close can the target model get to the graph format, and which transformations stay in CDB?</td><td>Architecture spine, with CDB maintainers</td><td>Target model design</td></tr>
+<tr><td>OQ-2</td><td>What does the target model contain, and how is it versioned?</td><td>Architecture spine, with CDB maintainers</td><td>Target model design</td></tr>
+<tr><td>OQ-3</td><td>How does an institution plug in its logic, and how does private logic coexist with the public repository?</td><td>Architecture spine</td><td>Framework design</td></tr>
+<tr><td>OQ-4</td><td>How are changes and deletions detected, and what is the shortest refresh interval the design supports?</td><td>Architecture spine</td><td>Common code design</td></tr>
+<tr><td>OQ-5</td><td>Beyond scientific descriptions, which fields justify LLM extraction, and from which attached files (by document type)?</td><td>Institution IT developer</td><td>First institution implementation</td></tr>
+<tr><td>OQ-6</td><td>How are cost, reliability and traceability of LLM-produced values handled? Must every extracted value be traceable to its source file in v1?</td><td>Architecture spine</td><td>LLM extraction design</td></tr>
+<tr><td>OQ-7</td><td>How is LLM work kept compatible with frequent refreshes (no reprocessing of unchanged files)?</td><td>Architecture spine</td><td>LLM extraction design</td></tr>
+</tbody></table></div>
+</section>
+
+<footer>Source: <a href="../../docs/intent.md">docs/intent.md</a> (purpose, constraints, and links to the graph project model, an example Oscar mapping, the organisation-merge notes, and Oscar's source). Canonical record: <a href="brief-crisalid-oscar-adapter.md">brief-crisalid-oscar-adapter.md</a>.</footer>
+</div></main>
+</body>
+</html>
