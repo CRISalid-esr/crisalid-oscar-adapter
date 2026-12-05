@@ -9,8 +9,8 @@ Exposes institutions' Oscar research-project data for import into the CRISalid k
 
 ## Policy
 
-- Start work only from a clean `main`; on any other branch, stop and ask. Exception: a very quick build may continue on a feature branch created just for it.
-- Never commit on `main`. Create the story branch yourself before the first edit: `story-<epic>-<story>-<slug>` (e.g. `story-2-2-add-photo-upload`). Very quick builds may use a short descriptive name without the prefix.
+- Start work only from a clean `dev-main`; on any other branch, stop and ask. Exception: a very quick build may continue on a feature branch created just for it.
+- Never commit on `dev-main`. Create the story branch yourself before the first edit: `story-<epic>-<story>-<slug>` (e.g. `story-2-2-add-photo-upload`). Very quick builds may use a short descriptive name without the prefix.
 - Local git only (branch, add, commit). Never `git push`, never create or merge PRs; the maintainer pushes and opens the PR every story requires.
 - Never write to the Oscar database; it is read only.
 - Never modify the Oscar source checkout; it is read-only.
