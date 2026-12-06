@@ -64,7 +64,7 @@ COA is a **modular monolith**: one Python package, `coa`, run as batch commands.
 | `coa.target` | Target model: SQLAlchemy tables, Pydantic record types, Alembic migrations, `coa_meta`, internal tables (AD-1, AD-10) | nothing else in COA |
 | `coa.plugins` | Transformation interface, entry-point loader (AD-2, AD-8) | `coa.oscar`, `coa.target` |
 | `coa.sync` | Fingerprints, snapshot comparison, soft deletes, writes of Oscar-derived columns (AD-3, AD-4, AD-9) | `coa.target`, `coa.plugins` |
-| `coa.extraction` | Extraction configuration, ILaaS client, extraction work state, writes of extraction columns (AD-6) | `coa.target`, `coa.oscar` (file access only) |
+| `coa.extraction` | Extraction configuration, ILaaS client, extraction work state, intermediate files, writes of extraction columns (AD-6) | `coa.target`, `coa.oscar` (file access only) |
 | Plugin package `coa_<institution>` | One institution's scope rules and mapping | `coa.oscar`, `coa.target` records, `coa.plugins` interface only |
 
 ```mermaid
@@ -90,7 +90,8 @@ flowchart TD
 - Oscar owns the source data.
 - The plugin owns the meaning: scope, typology mapping, and what a target project is.
 - `coa.sync` alone writes Oscar-derived columns and file version records.
-- `coa.extraction` alone writes extraction columns and the extraction work state.
+- `coa extract generate` alone writes intermediate files and the extraction work state.
+- `coa extract import` alone writes extraction columns.
 - `coa.cli` alone writes the run table.
 - CDB only reads.
 
@@ -98,7 +99,7 @@ flowchart TD
 
 - There are no end users. Each institution runs its own instance against its own databases, so there is no tenancy inside COA.
 - Credentials come from configuration (AD-7).
-- Each command run writes one row to a run table: command, start, end, status, and created, updated and deleted counts. For `coa extract`, the row also counts files processed, results `ok` and results `rejected`. This row is the audit trail and the measure of freshness (SC-2) and extraction coverage (SC-4).
+- Each command run writes one row to a run table: command, start, end, status, and created, updated and deleted counts. For `coa extract generate`, the row also counts files processed, intermediate files written and results `rejected`. For `coa extract import`, the row counts intermediate files imported. This row is the audit trail and the measure of freshness (SC-2) and extraction coverage (SC-4).
 
 **Telemetry:**
 
@@ -107,13 +108,13 @@ flowchart TD
 
 ## AI and probabilistic boundaries
 
-AD-6 holds the binding rules: a separate nightly process, its own columns, the reprocessing key. This section adds the guards around the LLM call.
+AD-6 holds the binding rules: two separate steps, intermediate files, its own columns, the reprocessing key. This section adds the guards around the LLM call.
 
-- **Validation.** COA validates each ILaaS response against a Pydantic schema before storing it. IF a response fails validation, THEN `coa.extraction` records the pair as `rejected` with the reason in its work state and leaves the extraction columns unchanged. COA retries a rejected pair only under a new configuration version.
+- **Validation.** COA validates each ILaaS response against a Pydantic schema before storing it. IF a response fails validation, THEN `coa extract generate` records the pair as `rejected` with the reason in its work state and writes no intermediate file for the pair. COA retries a rejected pair only under a new configuration version.
 - **Configuration.** The ILaaS base URL, API key, model name and prompt template path come from configuration. Code holds no model id. COA calls ILaaS through the OpenAI-compatible API.
-- **Circuit breakers.** `COA_EXTRACT_MAX_FILES_PER_RUN` caps each `coa extract` run, and each call has a timeout. IF ILaaS is unreachable, THEN `coa extract` stops and exits non-zero. A refresh never waits on ILaaS.
+- **Circuit breakers.** `COA_EXTRACT_MAX_FILES_PER_RUN` caps each `coa extract generate` run, and each call has a timeout. IF ILaaS is unreachable, THEN `coa extract generate` stops and exits non-zero. A refresh never waits on ILaaS.
+- **Human review.** A human reviews the intermediate files before `coa extract import` runs. Human review is the only quality check on extracted values.
 - **Confidentiality.** The institution runs ILaaS, so COA adds no confidentiality controls (brief).
-- **Eval gate.** E04 builds a labelled set of Paris 1 files and sets its size and pass threshold. The threshold must pass before extraction goes live. `[ASSUMPTION: the eval set of real attached files is held outside the public repository]`
 
 ## Invariants and decisions
 
@@ -138,24 +139,27 @@ AD-6 holds the binding rules: a separate nightly process, its own columns, the r
 - **Binds:** all
 - **Prevents:** CDB missing deletions.
 - **Rule:** COA never removes a row from the target tables. When a record leaves the snapshot, COA sets its `deleted_at`. When the record comes back, COA clears `deleted_at`. CDB treats rows with `deleted_at` set as deleted.
-- **Rule:** `coa refresh` sets `updated_at` when it writes a new fingerprint, a deletion or a restoration. `coa extract` sets `updated_at` when it changes an extraction column (AD-6). No command sets `updated_at` on an unchanged row.
+- **Rule:** `coa refresh` sets `updated_at` when it writes a new fingerprint, a deletion or a restoration. `coa extract import` sets `updated_at` when it changes an extraction column (AD-6). No command sets `updated_at` on an unchanged row.
 
 ### AD-5 — One-shot Typer CLI commands, scheduled by the institution [ADOPTED]
 - **Binds:** all
 - **Prevents:** COA embedding a scheduler; overlapping runs.
-- **Rule:** COA exposes Typer commands, among them `coa refresh` and `coa extract`, that run once and exit. The institution schedules them with cron, a systemd timer, or a Kubernetes CronJob. Each command takes its own PostgreSQL advisory lock in the intermediate database. `coa refresh` and `coa extract` may run at the same time. A second concurrent run of the same command logs the skip and exits with code 0.
+- **Rule:** COA exposes Typer commands, among them `coa refresh`, `coa extract generate` and `coa extract import`, that run once and exit. The institution schedules them with cron, a systemd timer, or a Kubernetes CronJob. Each command takes its own PostgreSQL advisory lock in the intermediate database. Different commands may run at the same time. A second concurrent run of the same command logs the skip and exits with code 0.
 
-### AD-6 — LLM extraction is a separate nightly process with its own columns [ADOPTED]
+### AD-6 — LLM extraction runs in two separate steps with human review between them [ADOPTED]
 - **Binds:** all
-- **Prevents:** a slow or failing ILaaS call blocking a refresh; refresh and extraction overwriting each other; reprocessing unchanged files (brief OQ-7).
-- **Rule:** `coa extract` runs as its own process, scheduled by the institution once a night. It never runs inside `coa refresh`.
+- **Prevents:** a slow or failing ILaaS call blocking a refresh; unreviewed LLM output reaching the target; refresh and extraction overwriting each other; reprocessing unchanged files (brief OQ-7).
+- **Rule:** LLM extraction never runs inside `coa refresh`. Extraction has two steps, each its own command.
+- **Rule:** Step 1, `coa extract generate`, calls ILaaS and writes intermediate files to the directory `COA_EXTRACT_OUTPUT_DIR`. Step 1 writes nothing to the target tables. The institution schedules step 1, for example once a night.
+- **Rule:** Each intermediate file holds what a human needs to review one result: the project name, the extracted description and the documents used.
+- **Rule:** Step 2, `coa extract import`, reads the intermediate files and writes their data to the target tables. A human reviews the intermediate files before step 2 runs.
 - **Rule:** In v1, extraction produces one field: the project description.
-- **Rule:** Each extracted field has its own columns in the target table, beside the Oscar-derived column. `coa extract` alone writes them: the extracted value, source file version, model name, prompt version and extraction time.
+- **Rule:** Each extracted field has its own columns in the target table, beside the Oscar-derived column. `coa extract import` alone writes them: the extracted value, source file version, model name, prompt version and extraction time.
 - **Rule:** `coa refresh` never writes extraction columns. Refresh fingerprints exclude them.
 - **Rule:** COA exposes both values. COA does not choose between the Oscar value and the extracted value.
 - **Rule:** The plugin returns each attached file version in scope as a file version record, which `coa.sync` writes. One file version is one `contractdocument` row, keyed by `oscar:contractdocument:<id>`.
-- **Rule:** `coa extract` processes each pair of file version and extraction configuration version once. A new file version or a new configuration version creates new work. `coa extract` skips soft-deleted records.
-- **Rule:** WHEN `coa extract` changes an extraction column, it sets the row's `updated_at`.
+- **Rule:** `coa extract generate` processes each pair of file version and extraction configuration version once. A new file version or a new configuration version creates new work. `coa extract generate` skips soft-deleted records.
+- **Rule:** WHEN `coa extract import` changes an extraction column, it sets the row's `updated_at`.
 - **Rule:** The extraction prompt is a template file, not code. COA ships a default template. An institution replaces it through the setting `COA_EXTRACT_PROMPT_TEMPLATE`, a file path, to state what to extract and what to leave out.
 - **Rule:** The prompt version is the SHA-256 of the template file content. The prompt version is part of the extraction configuration version, so a changed template creates new work.
 
@@ -226,7 +230,7 @@ The Oscar database is whatever PostgreSQL version the institution runs. COA only
 
 **Deployment:**
 
-- Each institution installs COA and its plugin, then schedules `coa refresh` and `coa extract` (AD-5).
+- Each institution installs COA and its plugin, then schedules `coa refresh` and `coa extract generate`, and runs `coa extract import` after review (AD-5, AD-6).
 - COA needs three things:
   - a `SELECT`-only Oscar role;
   - read-only access to Oscar's document directory, `paths.document_oscar`;
@@ -247,7 +251,6 @@ The Oscar database is whatever PostgreSQL version the institution runs. COA only
 - **Pre-ship gates:**
   - CI runs lint, type checks and tests.
   - A stub second institution plugin runs in CI, to show the common code holds no institution logic (SC-3).
-  - The E04 eval threshold must pass before extraction is enabled.
 
 **Directory scaffold:**
 
@@ -291,7 +294,7 @@ The project description's extraction columns sit on PROJECT. `[ASSUMPTION: entit
 | E01 — Target model | Intermediate database schema, migrations, `coa_meta`, model aligned with the graph, with the CDB maintainers | `coa.target` | AD-1, AD-4, AD-9, AD-10 |
 | E02 — Oscar reading and refresh | Read-only Oscar model, plugin interface and entry-point loader, Typer CLI, snapshot comparison, soft deletes, run locks, run table, a test-only stub plugin | `coa.oscar`, `coa.plugins`, `coa.sync`, `coa.cli` | AD-2, AD-3, AD-4, AD-5, AD-7, AD-8 |
 | E03 — Paris 1 and proof of no institution logic | Paris 1 plugin, stub second institution run in CI (SC-3) | `institutions/paris1` | AD-2, AD-8, AD-9 |
-| E04 — LLM extraction | Nightly `coa extract` for the project description, extraction configuration, default prompt template, ILaaS client, extraction columns, work state, eval set | `coa.extraction` | AD-6 |
+| E04 — LLM extraction | `coa extract generate` and `coa extract import` for the project description, intermediate files for human review, extraction configuration, default prompt template, ILaaS client, extraction columns, work state | `coa.extraction` | AD-6 |
 
 ## Explicitly deferred decisions
 
@@ -301,9 +304,8 @@ The project description's extraction columns sit on PROJECT. `[ASSUMPTION: entit
 | Shape of passed-through organisations (identifiers kept for matching in CDB or the graph) | E01 | E01 design starts |
 | Which Oscar tables the read model maps beyond the core set | E02, extended by E03 and E04 | The Paris 1 plugin needs a table |
 | Which value CDB uses, Oscar or extracted description, and where that choice lives (CDB rule or a database view in the contract) | E01 and E04, with the CDB maintainers | E04 design starts |
-| Extraction configuration format, template engine and the variables a prompt template receives | E04 | E04 design starts |
+| Extraction configuration format, template engine, the variables a prompt template receives, and the intermediate file format | E04 | E04 design starts |
 | Fields beyond the project description, and which document types (brief OQ-5) | Institution IT developer, in E04 | After v1 |
-| Extraction eval set and pass threshold | E04 | Before extraction is enabled |
 | Container image publishing and registry | E02 | First release |
 
 ## Open questions
