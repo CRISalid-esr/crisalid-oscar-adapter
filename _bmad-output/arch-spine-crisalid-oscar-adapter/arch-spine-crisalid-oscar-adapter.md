@@ -72,11 +72,11 @@ flowchart TD
   CLI[coa.cli] --> SYNC[coa.sync]
   CLI --> EXT[coa.extraction]
   SYNC --> PLUG[coa.plugins]
-  EXT --> PLUG
   PLUG --> OSC[coa.oscar]
   PLUG --> TGT[coa.target]
   SYNC --> TGT
   EXT --> TGT
+  EXT -->|file access| OSC
   INST[coa_paris1 / private plugin] -. entry point .-> PLUG
   INST --> OSC
   INST --> TGT
