@@ -110,7 +110,7 @@ flowchart TD
 AD-6 holds the binding rules: a separate nightly process, its own columns, the reprocessing key. This section adds the guards around the LLM call.
 
 - **Validation.** COA validates each ILaaS response against a Pydantic schema before storing it. IF a response fails validation, THEN `coa.extraction` records the pair as `rejected` with the reason in its work state and leaves the extraction columns unchanged. COA retries a rejected pair only under a new configuration version.
-- **Configuration.** The ILaaS base URL, API key and model name come from configuration. Code holds no model id. COA calls ILaaS through the OpenAI-compatible API.
+- **Configuration.** The ILaaS base URL, API key, model name and prompt template path come from configuration. Code holds no model id. COA calls ILaaS through the OpenAI-compatible API.
 - **Circuit breakers.** `COA_EXTRACT_MAX_FILES_PER_RUN` caps each `coa extract` run, and each call has a timeout. IF ILaaS is unreachable, THEN `coa extract` stops and exits non-zero. A refresh never waits on ILaaS.
 - **Confidentiality.** The institution runs ILaaS, so COA adds no confidentiality controls (brief).
 - **Eval gate.** E04 builds a labelled set of Paris 1 files and sets its size and pass threshold. The threshold must pass before extraction goes live. `[ASSUMPTION: the eval set of real attached files is held outside the public repository]`
@@ -156,6 +156,8 @@ AD-6 holds the binding rules: a separate nightly process, its own columns, the r
 - **Rule:** The plugin returns each attached file version in scope as a file version record, which `coa.sync` writes. One file version is one `contractdocument` row, keyed by `oscar:contractdocument:<id>`.
 - **Rule:** `coa extract` processes each pair of file version and extraction configuration version once. A new file version or a new configuration version creates new work. `coa extract` skips soft-deleted records.
 - **Rule:** WHEN `coa extract` changes an extraction column, it sets the row's `updated_at`.
+- **Rule:** The extraction prompt is a template file, not code. COA ships a default template. An institution replaces it through the setting `COA_EXTRACT_PROMPT_TEMPLATE`, a file path, to state what to extract and what to leave out.
+- **Rule:** The prompt version is the SHA-256 of the template file content. The prompt version is part of the extraction configuration version, so a changed template creates new work.
 
 ### AD-7 — Oscar access is read-only by construction
 - **Binds:** all
@@ -280,7 +282,7 @@ The project description's extraction columns sit on PROJECT. `[ASSUMPTION: entit
 | Target model: intermediate database schema and semver | Planned | E01 | `src/coa/target/` and `src/coa/target/migrations/` |
 | Oscar read model: mapped classes for plugins | Planned | E02 | `src/coa/oscar/` |
 | Plugin transformation interface and entry point `coa.institutions` | Planned | E02 | `src/coa/plugins/` |
-| Extraction configuration: field, document types, prompt and configuration version | Planned | E04 | `src/coa/extraction/` |
+| Extraction configuration: field, document types, prompt template and its variables, configuration version | Planned | E04 | `src/coa/extraction/` |
 
 ## Capability map
 
@@ -289,7 +291,7 @@ The project description's extraction columns sit on PROJECT. `[ASSUMPTION: entit
 | E01 — Target model | Intermediate database schema, migrations, `coa_meta`, model aligned with the graph, with the CDB maintainers | `coa.target` | AD-1, AD-4, AD-9, AD-10 |
 | E02 — Oscar reading and refresh | Read-only Oscar model, plugin interface and entry-point loader, Typer CLI, snapshot comparison, soft deletes, run locks, run table, a test-only stub plugin | `coa.oscar`, `coa.plugins`, `coa.sync`, `coa.cli` | AD-2, AD-3, AD-4, AD-5, AD-7, AD-8 |
 | E03 — Paris 1 and proof of no institution logic | Paris 1 plugin, stub second institution run in CI (SC-3) | `institutions/paris1` | AD-2, AD-8, AD-9 |
-| E04 — LLM extraction | Nightly `coa extract` for the project description, extraction configuration, ILaaS client, extraction columns, work state, eval set | `coa.extraction` | AD-6 |
+| E04 — LLM extraction | Nightly `coa extract` for the project description, extraction configuration, default prompt template, ILaaS client, extraction columns, work state, eval set | `coa.extraction` | AD-6 |
 
 ## Explicitly deferred decisions
 
@@ -299,7 +301,7 @@ The project description's extraction columns sit on PROJECT. `[ASSUMPTION: entit
 | Shape of passed-through organisations (identifiers kept for matching in CDB or the graph) | E01 | E01 design starts |
 | Which Oscar tables the read model maps beyond the core set | E02, extended by E03 and E04 | The Paris 1 plugin needs a table |
 | Which value CDB uses, Oscar or extracted description, and where that choice lives (CDB rule or a database view in the contract) | E01 and E04, with the CDB maintainers | E04 design starts |
-| Extraction configuration format | E04 | E04 design starts |
+| Extraction configuration format, template engine and the variables a prompt template receives | E04 | E04 design starts |
 | Fields beyond the project description, and which document types (brief OQ-5) | Institution IT developer, in E04 | After v1 |
 | Extraction eval set and pass threshold | E04 | Before extraction is enabled |
 | Container image publishing and registry | E02 | First release |
