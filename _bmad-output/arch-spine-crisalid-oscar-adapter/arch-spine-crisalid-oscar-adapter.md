@@ -157,7 +157,9 @@ AD-6 holds the binding rules: two separate steps, intermediate files, its own co
 - **Rule:** Each extracted field has its own columns in the target table, beside the Oscar-derived column. `coa extract import` alone writes them: the extracted value, source file version, model name, prompt version and extraction time.
 - **Rule:** `coa refresh` never writes extraction columns. Refresh fingerprints exclude them.
 - **Rule:** COA exposes both values. COA does not choose between the Oscar value and the extracted value.
-- **Rule:** The plugin returns each attached file version in scope as a file version record, which `coa.sync` writes. One file version is one `contractdocument` row, keyed by `oscar:contractdocument:<id>`.
+- **Rule:** The plugin returns each attached file version in scope as a file version record, which `coa.sync` writes. One file version is one `contractdocument` row, keyed by `oscar:contractdocument:<id>`. The record carries the Oscar document type (`typedocument` id and label).
+- **Rule:** The setting `COA_EXTRACT_DOCUMENT_TYPES` lists the `typedocument` ids that `coa extract generate` reads. `coa extract generate` ignores file versions of other types. Each institution sets its own list. Paris 1 uses type 25, "Dossier déposé".
+- **Rule:** IF a file version is a zip archive, THEN `coa extract generate` unpacks it into a temporary directory outside the Oscar directory. `coa extract generate` deletes that directory when the file version is done, on success and on failure. `COA_EXTRACT_MAX_UNZIPPED_BYTES` caps the unpacked size, and COA rejects archive entries whose paths leave the temporary directory.
 - **Rule:** `coa extract generate` processes each pair of file version and extraction configuration version once. A new file version or a new configuration version creates new work. `coa extract generate` skips soft-deleted records.
 - **Rule:** WHEN `coa extract import` changes an extraction column, it sets the row's `updated_at`.
 - **Rule:** The extraction prompt is a template file, not code. COA ships a default template. An institution replaces it through the setting `COA_EXTRACT_PROMPT_TEMPLATE`, a file path, to state what to extract and what to leave out.
@@ -286,7 +288,7 @@ The project description's extraction columns sit on PROJECT. Entity names are pl
 | Target model: intermediate database schema and semver | Planned | E01 | `src/coa/target/` and `src/coa/target/migrations/` |
 | Oscar read model: mapped classes for plugins | Planned | E02 | `src/coa/oscar/` |
 | Plugin transformation interface and entry point `coa.institutions` | Planned | E02 | `src/coa/plugins/` |
-| Extraction configuration: field, document types, prompt template and its variables, configuration version | Planned | E04 | `src/coa/extraction/` |
+| Extraction configuration: field, document type ids, prompt template and its variables, configuration version | Planned | E04 | `src/coa/extraction/` |
 
 ## Capability map
 
@@ -295,7 +297,7 @@ The project description's extraction columns sit on PROJECT. Entity names are pl
 | E01 — Target model | Intermediate database schema, migrations, `coa_meta`, model aligned with the graph, with the CDB maintainers | `coa.target` | AD-1, AD-4, AD-9, AD-10 |
 | E02 — Oscar reading and refresh | Read-only Oscar model, plugin interface and entry-point loader, Typer CLI, snapshot comparison, soft deletes, run locks, run table, a test-only stub plugin | `coa.oscar`, `coa.plugins`, `coa.sync`, `coa.cli` | AD-2, AD-3, AD-4, AD-5, AD-7, AD-8 |
 | E03 — Paris 1 and proof of no institution logic | Paris 1 plugin, stub second institution run in CI (SC-3) | `institutions/paris1` | AD-2, AD-8, AD-9 |
-| E04 — LLM extraction | `coa extract generate` and `coa extract import` for the project description, intermediate files for human review, extraction configuration, default prompt template, ILaaS client, extraction columns, work state | `coa.extraction` | AD-6 |
+| E04 — LLM extraction | `coa extract generate` and `coa extract import` for the project description, document type filter, zip unpacking, raw text extraction, intermediate files for human review, extraction configuration, default prompt template, ILaaS client, extraction columns, work state | `coa.extraction` | AD-6 |
 
 ## Explicitly deferred decisions
 
@@ -306,7 +308,7 @@ The project description's extraction columns sit on PROJECT. Entity names are pl
 | Which Oscar tables the read model maps beyond the core set | E02, extended by E03 and E04 | The Paris 1 plugin needs a table |
 | Which value CDB uses, Oscar or extracted description, and where that choice lives (CDB rule or a database view in the contract) | E01 and E04, with the CDB maintainers | E04 design starts |
 | Extraction configuration format, template engine, the variables a prompt template receives, and the intermediate file format | E04 | E04 design starts |
-| Fields beyond the project description, and which document types (brief OQ-5) | Institution IT developer, in E04 | After v1 |
+| Fields beyond the project description (brief OQ-5) | Institution IT developer, in E04 | After v1 |
 
 ## Open questions
 
