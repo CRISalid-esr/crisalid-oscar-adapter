@@ -2,10 +2,10 @@
 title: "crisalid-oscar-adapter — Product Brief"
 template: brief
 label: "Product Brief"
-version: 1.4.0
+version: 1.5.0
 status: final
 created: "2026-12-05"
-updated: "2026-12-05"
+updated: "2026-12-06"
 sources:
   - docs/intent.md
 ---
@@ -18,7 +18,7 @@ crisalid-oscar-adapter (COA) is a public CRISalid repository of code, not data. 
 
 Institutions use Oscar too differently for a mapping file to work. COA therefore splits the work: the common code (reading Oscar, writing the intermediate database, detecting creations, updates and deletions, refreshing, and LLM extraction of missing fields such as scientific descriptions) are written once. Each institution's IT developer writes only their own transformation, as code, public or private, and runs the adapter in-house at the refresh interval they choose.
 
-v1 delivers that framework, proven by one first institution implementation. Organisations are passed through for CDB or the graph to match. v1 succeeds when that institution's projects in scope are visible in the graph, stay current at the configured interval, and have their empty scientific descriptions filled from attached files, while the common code holds nothing specific to any institution.
+v1 delivers that framework, proven by one first institution implementation. Organisations are passed through for CDB or the graph to match. v1 succeeds when that institution's projects in scope are visible in the graph, stay current at the configured interval, and have their scientific descriptions extracted from attached files, while the common code holds nothing specific to any institution.
 
 ## Problem
 
@@ -37,7 +37,7 @@ A public repository of code, holding no institution data, that covers everything
 1. **The target model, defined in this repository:** the project data model CDB requires as input, the same for every source system. Each institution fills its own intermediate database in this model. The model is designed with the graph's project model in view, so CDB has little left to transform.
 2. **Common code:** reusable building blocks to read Oscar (read only), write the intermediate database, detect creations, updates and deletions, and run frequent refreshes.
 3. **A framework for institution logic:** each institution writes its own Oscar-to-target transformation as code, not configuration. It can publish that code in the repository or keep it private, without forking.
-4. **LLM extraction:** where required fields are missing, the attached files are sent to an LLM through ILaaS (OpenAI-compatible API) to extract them. The main target is the scientific description fields, which are often empty in Oscar. ILaaS is run by the institution, so file confidentiality is not a COA concern.
+4. **LLM extraction:** where required fields are missing or too thin, the attached files are sent to an LLM through ILaaS (OpenAI-compatible API) to extract them. The main target is the scientific description fields, which are often empty or very short in Oscar. ILaaS is run by the institution, so file confidentiality is not a COA concern.
 
 ```mermaid
 flowchart LR
@@ -71,7 +71,7 @@ The edge is the split: what every Oscar institution shares (Oscar reading, writi
 - **SC-1 — First institution in the graph:** the first institution's projects in scope are visible in the CRISalid graph, through CDB. That institution's business rules, in its own logic, define the subset.
 - **SC-2 — Configurable freshness:** each institution sets its own refresh interval. Creations, updates and deletions in Oscar all reach the intermediate database at the next refresh. The brief sets no global target.
 - **SC-3 — Nothing institution-specific in the common code:** the common code holds no conventions of any one institution. A reviewer, or a stub second institution, can show this.
-- **SC-4 — Scientific descriptions filled:** for projects whose scientific description is empty in Oscar, LLM extraction fills it whenever an attached file holds one.
+- **SC-4 — Scientific descriptions extracted:** for every project in scope, LLM extraction extracts the scientific description whenever an attached file holds one, whatever the Oscar description, which is often empty or very short.
 
 ## Scope
 

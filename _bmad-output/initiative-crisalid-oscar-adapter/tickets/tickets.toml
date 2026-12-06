@@ -1,0 +1,36 @@
+# Epics of the initiative, in build order. Split taken from the architecture spine's Capability map (E01-E04).
+
+[[epic]]
+id = 1
+slug = "epic-target-model"
+title = "Target model"
+description = "The project scaffold, CI and the intermediate database schema exist; the coa schema carries its semantic version in coa_meta, has a read-only CDB role, and the CDB maintainers have agreed it as the only thing their DAG reads."
+covers = ["E01"]
+okrs = ["SC-1"]
+
+[[epic]]
+id = 2
+slug = "epic-oscar-reading-and-refresh"
+title = "Oscar reading and refresh"
+description = "coa refresh reads Oscar read-only through an institution plugin and writes creations, updates, soft deletes and file version records to the target tables, under a run lock with a run-table row. A test-only stub plugin proves it end to end and is handed to E03; read-only file access under paths.document_oscar is handed to E04."
+covers = ["E02"]
+okrs = ["SC-2", "SC-3"]
+after = [{ epic = 1, needs = "the scaffold, CI, target tables, Pydantic record types and migrations" }]
+
+[[epic]]
+id = 3
+slug = "epic-paris1-plugin"
+title = "Paris 1 plugin and proof of no institution logic"
+description = "Paris 1's in-scope projects and file versions flow from its Oscar into the intermediate database through coa_paris1, and E02's stub plugin runs in CI beside it as a second institution."
+covers = ["E03"]
+okrs = ["SC-1", "SC-2", "SC-3"]
+after = [{ epic = 2, needs = "the Oscar read model, the plugin interface, coa refresh and the stub plugin" }]
+
+[[epic]]
+id = 4
+slug = "epic-llm-extraction"
+title = "LLM extraction of the project description"
+description = "coa extract generate writes reviewable intermediate files from attached documents through ILaaS, and coa extract import writes the reviewed descriptions to the project's extraction columns, which this epic adds."
+covers = ["E04"]
+okrs = ["SC-4"]
+after = [{ epic = 2, needs = "file version records and read-only Oscar file access" }, { epic = 3, needs = "Paris 1 file versions of type 25 for the SC-4 check" }]
