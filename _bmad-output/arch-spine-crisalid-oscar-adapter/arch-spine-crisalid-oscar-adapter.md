@@ -132,7 +132,7 @@ AD-6 holds the binding rules: two separate steps, intermediate files, its own co
 - **Binds:** all
 - **Prevents:** missed edits and deletions. Oscar's `dateupdated` is unreliable and most deletes are hard deletes.
 - **Rule:** Each refresh reads the institution's full Oscar scope and transforms it into target records. COA fingerprints each target record with a content hash and compares it with the stored fingerprint. A new key is a creation, a changed fingerprint is an update, and a missing key is a deletion. Fingerprints exclude extraction columns (AD-6). COA compares only rows of the run's own `source_system`.
-- **Guard:** IF the deletions of one refresh exceed `COA_MAX_DELETE_RATIO` of the stored live rows, THEN `coa refresh` fails without writing. `[ASSUMPTION: default ratio 0.2]`
+- **Guard:** IF the deletions of one refresh exceed `COA_MAX_DELETE_RATIO` of the stored live rows, THEN `coa refresh` fails without writing. The default ratio is 0.2.
 - **Why:** COA may not add triggers or replication to Oscar. Fingerprinting after the transformation also turns changes to the institution logic into updates.
 
 ### AD-4 — Deletions are soft in the target model [ADOPTED]
@@ -144,7 +144,7 @@ AD-6 holds the binding rules: two separate steps, intermediate files, its own co
 ### AD-5 — One-shot Typer CLI commands, scheduled by the institution [ADOPTED]
 - **Binds:** all
 - **Prevents:** COA embedding a scheduler; overlapping runs.
-- **Rule:** COA exposes Typer commands, among them `coa refresh`, `coa extract generate` and `coa extract import`, that run once and exit. The institution schedules them with cron, a systemd timer, or a Kubernetes CronJob. Each command takes its own PostgreSQL advisory lock in the intermediate database. Different commands may run at the same time. A second concurrent run of the same command logs the skip and exits with code 0.
+- **Rule:** COA exposes Typer commands, among them `coa refresh`, `coa extract generate` and `coa extract import`, that run once and exit. The institution schedules them with cron or a systemd timer on the Oscar VM. Each command takes its own PostgreSQL advisory lock in the intermediate database. Different commands may run at the same time. A second concurrent run of the same command logs the skip and exits with code 0.
 
 ### AD-6 — LLM extraction runs in two separate steps with human review between them [ADOPTED]
 - **Binds:** all
@@ -166,7 +166,7 @@ AD-6 holds the binding rules: two separate steps, intermediate files, its own co
 ### AD-7 — Oscar access is read-only by construction
 - **Binds:** all
 - **Prevents:** any write to the Oscar database.
-- **Rule:** COA connects to Oscar with a database role that has only `SELECT` rights. COA opens every Oscar transaction as `READ ONLY`. COA reads attached files from a read-only mount of the Oscar document directory.
+- **Rule:** COA connects to Oscar with a database role that has only `SELECT` rights. COA opens every Oscar transaction as `READ ONLY`. COA opens attached files in read mode only and never writes under the Oscar directory. COA runs as the Oscar user, so the filesystem does not enforce this rule; code review and tests do.
 
 ### AD-8 — Plugin contract: typed Oscar read model in, target records out [ADOPTED]
 - **Binds:** all
@@ -197,8 +197,8 @@ AD-6 holds the binding rules: two separate steps, intermediate files, its own co
 | Fingerprint | SHA-256 of the record's canonical JSON form: sorted keys, bookkeeping fields excluded |
 | Configuration | `pydantic-settings`, environment variables with the prefix `COA_`, optional `.env` file. Secrets never go in the repository |
 | Logging | `structlog` JSON to stdout, with `run_id` on every line. Logs never contain document content |
-| Errors | IF the plugin fails on one record, THEN COA logs the error and fails the run. A failed run writes nothing: no partial snapshot, no deletions |
-| Transactions | One intermediate-database transaction per refresh, so CDB never sees a half-applied snapshot `[ASSUMPTION: Paris 1 volume fits one transaction]` |
+| Errors | `coa refresh` transforms the full scope before its first write. IF the plugin fails on one record, THEN COA logs the error and fails the run before any write |
+| Transactions | `coa refresh` writes each project with its dependent records in one transaction. `coa refresh` applies deletions only after every project write succeeds. IF a write fails, THEN committed projects stay, COA applies no deletions, and the next refresh completes the work |
 | Tests | `pytest`. The intermediate database runs in `testcontainers` PostgreSQL. The Oscar read model runs against `tests/fixtures/oscar_schema.sql`, which holds only the tables and columns that `coa.oscar` maps, taken from the Doctrine entities |
 | Commits and branches | Per `AGENTS.md`: one branch per story, `story-<epic>-<story>-<slug>` |
 
@@ -209,7 +209,7 @@ Versions were checked on PyPI and endoflife.date on 2026-12-06. Pin compatible r
 | Name | Version |
 |---|---|
 | Python | 3.14, current stable, supported until 2030-10 |
-| PostgreSQL, intermediate database | 18 for development and CI. Supported from 16 `[ASSUMPTION: institutions run PostgreSQL 16 or later]` |
+| PostgreSQL, intermediate database | 18 for development and CI. Supported from 16 |
 | SQLAlchemy | 2.1.10 |
 | psycopg (v3) | 3.3.9 |
 | Alembic | 1.20.1 |
@@ -230,18 +230,19 @@ The Oscar database is whatever PostgreSQL version the institution runs. COA only
 
 **Deployment:**
 
-- Each institution installs COA and its plugin, then schedules `coa refresh` and `coa extract generate`, and runs `coa extract import` after review (AD-5, AD-6).
+- COA does not run in a container. Each institution clones the repository on the Oscar VM, beside the Oscar main directory, and runs COA as the same user as Oscar.
+- `uv` installs the pinned Python version and the dependencies into the clone's virtual environment. The institution installs its plugin into the same environment.
+- The institution schedules `coa refresh` and `coa extract generate` with that user's cron or a systemd timer, and runs `coa extract import` after review (AD-5, AD-6).
 - COA needs three things:
   - a `SELECT`-only Oscar role;
-  - read-only access to Oscar's document directory, `paths.document_oscar`;
+  - read access to Oscar's document directory, `paths.document_oscar`;
   - an owner role on the intermediate database.
 - The intermediate database needs its own read-only role for CDB.
-- The repository publishes a container image as a convenience. Institutions may also install with `pip` or `uv`. `[ASSUMPTION: a container image is wanted in v1]`
 
 **Environments:**
 
 - Development and CI use docker compose with PostgreSQL 18 and a fixture Oscar schema.
-- Institutions run their own production.
+- Institutions run production on their Oscar VM.
 
 **Operational envelope:**
 
@@ -276,7 +277,7 @@ erDiagram
   FILE_VERSION ||--o{ EXTRACTION_ATTEMPT : "processed in (internal)"
 ```
 
-The project description's extraction columns sit on PROJECT. `[ASSUMPTION: entity names are placeholders until E01 aligns them with the graph's project model]`
+The project description's extraction columns sit on PROJECT. Entity names are placeholders until E01 aligns them with the graph's project model.
 
 ## Contract index
 
@@ -306,10 +307,9 @@ The project description's extraction columns sit on PROJECT. `[ASSUMPTION: entit
 | Which value CDB uses, Oscar or extracted description, and where that choice lives (CDB rule or a database view in the contract) | E01 and E04, with the CDB maintainers | E04 design starts |
 | Extraction configuration format, template engine, the variables a prompt template receives, and the intermediate file format | E04 | E04 design starts |
 | Fields beyond the project description, and which document types (brief OQ-5) | Institution IT developer, in E04 | After v1 |
-| Container image publishing and registry | E02 | First release |
 
 ## Open questions
 
 - ILaaS quotas or spending limits that bound `COA_EXTRACT_MAX_FILES_PER_RUN`. The institution running ILaaS can answer; E04 needs it.
-- Paris 1 data volume: activities, persons and file versions in scope. This confirms the single-transaction refresh and the shortest interval. The institution IT developer can answer; E02 needs it.
+- Paris 1 data volume: activities, persons and file versions in scope. This sets the shortest refresh interval. The institution IT developer can answer; E02 needs it.
 - Whether CDB needs a target-model version check at DAG start, or only the release notes. The CDB maintainers can answer; E01 needs it.
