@@ -160,6 +160,7 @@ AD-6 holds the binding rules: two separate steps, intermediate files, its own co
 - **Rule:** The plugin returns each attached file version in scope as a file version record, which `coa.sync` writes. One file version is one `contractdocument` row, keyed by `oscar:contractdocument:<id>`. The record carries the Oscar document type (`typedocument` id and label).
 - **Rule:** The setting `COA_EXTRACT_DOCUMENT_TYPES` lists the `typedocument` ids that `coa extract generate` reads. `coa extract generate` ignores file versions of other types. Each institution sets its own list. Paris 1 uses type 25, "Dossier déposé".
 - **Rule:** IF a file version is a zip archive, THEN `coa extract generate` unpacks it into a temporary directory outside the Oscar directory. `coa extract generate` deletes that directory when the file version is done, on success and on failure. `COA_EXTRACT_MAX_UNZIPPED_BYTES` caps the unpacked size, and COA rejects archive entries whose paths leave the temporary directory.
+- **Rule:** `coa.extraction` turns documents into raw text through a `TextExtractor` interface. The default implementation uses Kreuzberg, for PDFs with a text layer, DOCX and XLSX. OCR stays off in v1, so COA needs no Tesseract on the Oscar VM.
 - **Rule:** `coa extract generate` processes each pair of file version and extraction configuration version once. A new file version or a new configuration version creates new work. `coa extract generate` skips soft-deleted records.
 - **Rule:** WHEN `coa extract import` changes an extraction column, it sets the row's `updated_at`.
 - **Rule:** The extraction prompt is a template file, not code. COA ships a default template. An institution replaces it through the setting `COA_EXTRACT_PROMPT_TEMPLATE`, a file path, to state what to extract and what to leave out.
@@ -219,6 +220,7 @@ Versions were checked on PyPI and endoflife.date on 2026-12-06. Pin compatible r
 | pydantic-settings | 2.16.4 |
 | Typer | 0.29.3 |
 | openai (OpenAI-compatible client for ILaaS) | 3.65.0 |
+| Kreuzberg (raw text extraction) | 4.10.4. Its abi3 wheel needs glibc 2.28 or later on the Oscar VM |
 | structlog | 26.1.0 |
 | pytest | 9.2.0 |
 | testcontainers | 4.15.0 |
@@ -297,7 +299,7 @@ The project description's extraction columns sit on PROJECT. Entity names are pl
 | E01 — Target model | Intermediate database schema, migrations, `coa_meta`, model aligned with the graph, with the CDB maintainers | `coa.target` | AD-1, AD-4, AD-9, AD-10 |
 | E02 — Oscar reading and refresh | Read-only Oscar model, plugin interface and entry-point loader, Typer CLI, snapshot comparison, soft deletes, run locks, run table, a test-only stub plugin | `coa.oscar`, `coa.plugins`, `coa.sync`, `coa.cli` | AD-2, AD-3, AD-4, AD-5, AD-7, AD-8 |
 | E03 — Paris 1 and proof of no institution logic | Paris 1 plugin, stub second institution run in CI (SC-3) | `institutions/paris1` | AD-2, AD-8, AD-9 |
-| E04 — LLM extraction | `coa extract generate` and `coa extract import` for the project description, document type filter, zip unpacking, raw text extraction, intermediate files for human review, extraction configuration, default prompt template, ILaaS client, extraction columns, work state | `coa.extraction` | AD-6 |
+| E04 — LLM extraction | `coa extract generate` and `coa extract import` for the project description, document type filter, zip unpacking, raw text extraction, intermediate files for human review, extraction configuration, default prompt template, `TextExtractor` with Kreuzberg, ILaaS client, extraction columns, work state | `coa.extraction` | AD-6 |
 
 ## Explicitly deferred decisions
 
