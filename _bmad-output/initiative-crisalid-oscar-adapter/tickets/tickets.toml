@@ -4,7 +4,7 @@
 id = 1
 slug = "epic-target-model"
 title = "Target model"
-description = "The project scaffold, CI and the intermediate database schema exist; the coa schema carries its semantic version in coa_meta, has a read-only CDB role, and the CDB maintainers have agreed it as the only thing their DAG reads."
+description = "The project scaffold, CI and the intermediate database schema exist; the coa schema carries its semantic version in coa_meta, grants a CDB role read-only access, and is the only thing the CDB DAG reads."
 covers = ["E01"]
 okrs = ["SC-1"]
 
