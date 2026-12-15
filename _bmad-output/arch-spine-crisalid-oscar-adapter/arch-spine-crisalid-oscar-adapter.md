@@ -5,7 +5,7 @@ label: "Architecture Spine"
 version: 1.0.0
 status: final
 created: "2026-12-05"
-updated: "2026-12-06"
+updated: "2026-12-15"
 sources:
   - docs/intent.md
   - _bmad-output/brief-crisalid-oscar-adapter/brief-crisalid-oscar-adapter.md
@@ -195,7 +195,7 @@ AD-6 holds the binding rules: two separate steps, intermediate files, its own co
 | Packaging | `uv`, `pyproject.toml`, `src/` layout. The package is `crisalid-oscar-adapter` and the import name is `coa` |
 | Names | Target tables and columns in `snake_case`, singular table names. Pydantic record classes in `PascalCase` with the suffix `Record`, for example `ProjectRecord` |
 | Record identity | `(source_system, source_key)` on every target row (AD-9). `source_key` follows the form `oscar:<entity>:<id>` |
-| Dates | `timestamptz` in UTC in the intermediate database. COA reads Oscar's `timestamp` without time zone in the zone `COA_OSCAR_TIMEZONE`, default `Europe/Paris` |
+| Dates | Calendar days as `date` and instants as `timestamptz` in UTC in the intermediate database (E01 AD-13). COA reads Oscar's `timestamp` without time zone in the zone `COA_OSCAR_TIMEZONE`, default `Europe/Paris` |
 | Bookkeeping columns | Every target table has `created_at`, `updated_at`, `deleted_at` (AD-4) and `fingerprint` |
 | Fingerprint | SHA-256 of the record's canonical JSON form: sorted keys, bookkeeping fields excluded |
 | Configuration | `pydantic-settings`, environment variables with the prefix `COA_`, optional `.env` file. Secrets never go in the repository |
@@ -268,7 +268,7 @@ tests/fixtures/oscar_schema.sql
 docker/compose.dev.yaml
 ```
 
-**Core entities** (names only; E01 settles the target tables with the CDB maintainers):
+**Core entities** (table names settled by the [E01 tech design](../initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md)):
 
 ```mermaid
 erDiagram
@@ -277,17 +277,17 @@ erDiagram
   PROJECT ||--o{ ORGANISATION_ROLE : has
   ORGANISATION ||--o{ ORGANISATION_ROLE : plays
   PROJECT ||--o{ FUNDING : receives
-  PROJECT ||--o{ FILE_VERSION : attaches
+  FUNDING ||--o{ FILE_VERSION : attaches
   FILE_VERSION ||--o{ EXTRACTION_ATTEMPT : "processed in (internal)"
 ```
 
-The project description's extraction columns sit on PROJECT. Entity names are placeholders until E01 aligns them with the graph's project model.
+The project description's extraction columns sit on PROJECT. A project reaches its file versions through its fundings. The tables are `project`, `funding`, `person`, `organisation`, `participation`, `organisation_role` and `file_version`.
 
 ## Contract index
 
 | Contract | Status | Owning epic | Canonical path |
 |---|---|---|---|
-| Target model: intermediate database schema and semver | Planned | E01 | `src/coa/target/` and `src/coa/target/migrations/` |
+| Target model: intermediate database schema and semver | Planned | E01 | `src/coa/target/` (`records.py`, `vocab.py`, `tables.py`, `version.py`) and `src/coa/target/migrations/`. Design: [E01 tech design](../initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md) |
 | Oscar read model: mapped classes for plugins | Planned | E02 | `src/coa/oscar/` |
 | Plugin transformation interface and entry point `coa.institutions` | Planned | E02 | `src/coa/plugins/` |
 | Extraction configuration: field, document type ids, prompt template and its variables, configuration version | Planned | E04 | `src/coa/extraction/` |
@@ -305,10 +305,8 @@ The project description's extraction columns sit on PROJECT. Entity names are pl
 
 | Deferred | Owner | Revisit when |
 |---|---|---|
-| Target tables and columns, and how close they get to the graph format (brief OQ-1, OQ-2) | E01, with the CDB maintainers | E01 design starts |
-| Shape of passed-through organisations (identifiers kept for matching in CDB or the graph) | E01 | E01 design starts |
 | Which Oscar tables the read model maps beyond the core set | E02, extended by E03 and E04 | The Paris 1 plugin needs a table |
-| Which value CDB uses, Oscar or extracted description, and where that choice lives (CDB rule or a database view in the contract) | E01 and E04, with the CDB maintainers | E04 design starts |
+| Which value CDB uses, Oscar or extracted description, and where that choice lives (CDB rule or a database view in the contract) | E04 | E04 design starts |
 | Extraction configuration format, template engine, the variables a prompt template receives, and the intermediate file format | E04 | E04 design starts |
 | Fields beyond the project description (brief OQ-5) | Institution IT developer, in E04 | After v1 |
 
@@ -316,4 +314,3 @@ The project description's extraction columns sit on PROJECT. Entity names are pl
 
 - ILaaS quotas or spending limits that bound `COA_EXTRACT_MAX_FILES_PER_RUN`. The institution running ILaaS can answer; E04 needs it.
 - Paris 1 data volume: activities, persons and file versions in scope. This sets the shortest refresh interval. The institution IT developer can answer; E02 needs it.
-- Whether CDB needs a target-model version check at DAG start, or only the release notes. The CDB maintainers can answer; E01 needs it.

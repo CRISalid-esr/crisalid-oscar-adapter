@@ -43,18 +43,17 @@ Bound by the initiative's INV-3, INV-4, INV-7, INV-8 and INV-9.
 - **E01-REQ-04 — Entity set:** The target model shall define target tables for projects, persons, participations, organisations, organisation roles, fundings and file versions.
 - **E01-REQ-05 — Bookkeeping:** Every target table shall carry `source_system`, `source_key`, `created_at`, `updated_at`, `deleted_at` and `fingerprint` (INV-7, INV-8).
 - **E01-REQ-06 — Unique identity:** Each target table shall reject a second row with the same `(source_system, source_key)` pair (INV-8).
-- **E01-REQ-07 — UTC dates:** The target model shall store every date as `timestamptz` in UTC.
+- **E01-REQ-07 — Dates:** The target model shall store calendar days as `date` and instants as `timestamptz` in UTC (AD-13).
 - **E01-REQ-08 — Record types:** The target model shall provide one Pydantic record type per target table, named `<Entity>Record`.
 - **E01-REQ-09 — Migrations:** WHEN `alembic upgrade head` runs on an empty PostgreSQL 16+ database, the migrations shall create both schemas and every target table (INV-9).
 - **E01-REQ-10 — Model version:** WHEN migrations reach head, `coa_meta` shall hold the target model's semantic version (INV-9).
-- **E01-REQ-11 — CDB grant:** The migrations shall grant the CDB role `SELECT` on schema `coa` and no other privilege (INV-3).
+- **E01-REQ-11 — CDB grant:** The migrations shall grant the CDB role `USAGE` on schema `coa` and `SELECT` on its current and future tables, and no other privilege (INV-3, AD-18).
 
 ## Done when
 
 - `alembic upgrade head` on an empty PostgreSQL 18 database creates the `coa` and `coa_internal` schemas, and `coa_meta` holds the model version (INV-9).
 - Every target table carries `source_system`, `source_key` unique as a pair, `created_at`, `updated_at`, `deleted_at` and `fingerprint` (INV-7, INV-8).
 - The CDB role can `SELECT` from the `coa` schema and nothing else (INV-3).
-- The CDB maintainers have agreed the tables and columns, including the shape of passed-through organisations (SC-1).
 - CI runs ruff, `mypy --strict` and pytest with testcontainers PostgreSQL green.
 
 ## Boundaries
