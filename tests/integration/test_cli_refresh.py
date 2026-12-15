@@ -1,4 +1,4 @@
-"""`coa refresh` end to end against the fixture Oscar schema (E02-REQ-06 to -11, -18, -25).
+"""`coa refresh` end to end against the fixture Oscar schema (E02-REQ-06 to -18, -25, SC-2).
 
 Each test changes to a temporary directory, so a developer `.env` is never read.
 Rows here are synthetic (INV-4).
@@ -63,6 +63,9 @@ class Env:
 
     def counts(self) -> dict[str, int]:
         return {t.name: len(self.rows(t.name)) for t in TARGET_TABLES}
+
+    def by_key(self) -> dict[str, Any]:
+        return {r.source_key: r for t in TARGET_TABLES for r in self.rows(t.name)}
 
 
 @pytest.fixture
@@ -293,3 +296,69 @@ def test_no_target_connection_during_transform(env: Env, monkeypatch: pytest.Mon
     assert code == 0, output
     assert seen == [0]
     assert env.counts()["project"] == 3
+
+
+EDIT_BETA = "UPDATE project SET label = 'Projet Beta modifié' WHERE id = 2;"
+DELETE_DOCUMENT = "DELETE FROM contractdocument WHERE id = 1;"
+INSERT_DOCUMENT = """
+INSERT INTO contractdocument (id, grant_id, typedocument_id, path, filename, filetypemime,
+                              filesize, version, dateupdoad, private, location, status) VALUES
+    (1, 1, 1, 'documents/2026/alpha-v1.pdf', 'alpha.pdf', 'application/pdf', 2048, 1,
+        '2026-03-15 09:30:00', true, 'local', 1);
+"""
+BETA = "oscar:project:2"
+DOCUMENT = "oscar:contractdocument:1"
+
+
+# SC-2, E02-REQ-12 to -15, AD-27: unchanged rerun, edit and delete, then restore
+def test_oscar_edits_deletes_and_restores_reach_the_next_refresh(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code, output = _run()
+    assert code == 0, output
+    first = env.by_key()
+
+    code, output = _run()
+    assert code == 0, output
+    assert env.by_key() == first
+
+    env.oscar.execute(EDIT_BETA + DELETE_DOCUMENT)
+    monkeypatch.setenv("COA_MAX_DELETE_RATIO", "1")
+    code, output = _run()
+    assert code == 0, output
+    second = env.by_key()
+    assert second[BETA].name == "Projet Beta modifié"
+    assert second[BETA].updated_at > first[BETA].updated_at
+    assert second[BETA].created_at == first[BETA].created_at
+    assert second[DOCUMENT].deleted_at is not None
+    assert second[DOCUMENT].deleted_at == second[DOCUMENT].updated_at
+    for key, row in first.items():
+        if key not in {BETA, DOCUMENT}:
+            assert second[key] == row
+
+    env.oscar.execute(INSERT_DOCUMENT)
+    monkeypatch.delenv("COA_MAX_DELETE_RATIO")
+    code, output = _run()
+    assert code == 0, output
+    third = env.by_key()
+    assert third[DOCUMENT].deleted_at is None
+    assert third[DOCUMENT].updated_at > second[DOCUMENT].updated_at
+    assert third[DOCUMENT].fingerprint == first[DOCUMENT].fingerprint
+    for key, row in second.items():
+        if key != DOCUMENT:
+            assert third[key] == row
+
+
+# E02-REQ-17, AD-27: the delete guard at its default ratio fails the run without writing
+def test_delete_guard_exits_1_and_writes_nothing(env: Env) -> None:
+    code, output = _run()
+    assert code == 0, output
+    before = env.by_key()
+
+    env.oscar.execute(EDIT_BETA + DELETE_DOCUMENT)
+    code, output = _run()
+    assert code == 1, output
+    assert "DeleteGuardError" in output
+    assert "file_version" in output
+    assert "max_delete_ratio" in output
+    assert env.by_key() == before

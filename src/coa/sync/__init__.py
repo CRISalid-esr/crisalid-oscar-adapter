@@ -2,6 +2,7 @@
 
 from coa.sync.canonical import canonical_form, fingerprint
 from coa.sync.refresh import (
+    DeleteGuardError,
     InvalidSnapshotError,
     RefreshCounts,
     RefreshPlan,
@@ -12,6 +13,7 @@ from coa.sync.refresh import (
 from coa.sync.settings import SyncSettings
 
 __all__ = [
+    "DeleteGuardError",
     "InvalidSnapshotError",
     "RefreshCounts",
     "RefreshPlan",

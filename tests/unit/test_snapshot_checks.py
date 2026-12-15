@@ -1,4 +1,7 @@
-"""Snapshot checks before any write (AD-21, E02-REQ-10, INV-8)."""
+"""Snapshot checks before any read or write (AD-21, E02-REQ-10, INV-8).
+
+Valid snapshots are planned against stored rows: `tests/integration/test_plan_refresh.py`.
+"""
 
 from dataclasses import replace
 from typing import cast
@@ -7,7 +10,7 @@ import pytest
 from sqlalchemy import Connection
 
 from coa.plugins import TargetSnapshot
-from coa.sync import InvalidSnapshotError, TableCounts, plan_refresh
+from coa.sync import InvalidSnapshotError, plan_refresh
 from coa.target.records import (
     FileVersionRecord,
     FundingRecord,
@@ -20,29 +23,11 @@ from coa.target.vocab import OrganisationRoleType, ParticipationRole, ProjectKin
 from tests.snapshots import two_tree_snapshot
 
 NO_CONN = cast(Connection, None)
-"""`plan_refresh` does not use the connection before story 2.2."""
+"""The AD-21 checks reject an invalid snapshot before `plan_refresh` uses the connection."""
 
 
 def _plan(snapshot: TargetSnapshot) -> object:
     return plan_refresh(snapshot, NO_CONN, "test-system", 0.2)
-
-
-def test_valid_snapshot_plans_every_record_as_creation() -> None:
-    plan = plan_refresh(two_tree_snapshot(), NO_CONN, "test-system", 0.2)
-    assert plan.planned == {
-        "organisation": TableCounts(created=2),
-        "person": TableCounts(created=1),
-        "project": TableCounts(created=3),
-        "funding": TableCounts(created=2),
-        "participation": TableCounts(created=2),
-        "organisation_role": TableCounts(created=1),
-        "file_version": TableCounts(created=1),
-    }
-
-
-def test_empty_snapshot_is_valid() -> None:
-    plan = plan_refresh(TargetSnapshot(), NO_CONN, "test-system", 0.2)
-    assert all(counts == TableCounts() for counts in plan.planned.values())
 
 
 def test_duplicate_source_key_in_one_type_is_rejected() -> None:
@@ -50,15 +35,6 @@ def test_duplicate_source_key_in_one_type_is_rejected() -> None:
     duplicated = replace(snapshot, persons=snapshot.persons * 2)
     with pytest.raises(InvalidSnapshotError, match=r"duplicate source_key 'oscar:person:1'"):
         _plan(duplicated)
-
-
-def test_same_source_key_in_two_types_is_accepted() -> None:
-    snapshot = two_tree_snapshot()
-    shared = replace(
-        snapshot,
-        organisations=(*snapshot.organisations, OrganisationRecord(source_key="oscar:person:1")),
-    )
-    _plan(shared)
 
 
 @pytest.mark.parametrize(
@@ -175,8 +151,3 @@ def test_participation_funding_key_in_another_tree_is_rejected() -> None:
     )
     with pytest.raises(InvalidSnapshotError, match="another project tree"):
         _plan(replace(snapshot, participations=(*snapshot.participations, crossing)))
-
-
-def test_funding_of_an_ancestor_in_the_same_tree_is_accepted() -> None:
-    # oscar:activityperson:1 sits on the work package and funds through its parent's activity.
-    _plan(two_tree_snapshot())

@@ -1,6 +1,7 @@
 """The `coa` command line (AD-5).
 
-Exit codes: 0 success; 1 refresh failed (plugin error, invalid snapshot, write error);
+Exit codes: 0 success; 1 refresh failed (plugin error, invalid snapshot, delete guard,
+write error);
 2 configuration error (missing or invalid setting, unknown plugin).
 """
 
@@ -17,6 +18,7 @@ from sqlalchemy.pool import NullPool
 from coa.oscar import OscarSettings, oscar_session
 from coa.plugins import TargetSnapshot, UnknownPluginError, load_plugin
 from coa.sync import (
+    DeleteGuardError,
     InvalidSnapshotError,
     RefreshCounts,
     SyncSettings,
@@ -136,9 +138,18 @@ def refresh() -> None:
     except InvalidSnapshotError as error:
         log.error("invalid snapshot", error_class=type(error).__name__, message=str(error))
         raise typer.Exit(EXIT_FAILED) from None
+    except DeleteGuardError as error:
+        log.error(
+            "delete guard",
+            error_class=type(error).__name__,
+            message=str(error),
+            ratios=error.ratios,
+            max_delete_ratio=sync_settings.max_delete_ratio,
+        )
+        raise typer.Exit(EXIT_FAILED) from None
     except SQLAlchemyError as error:
         log.error(
-            "write failed",
+            "database error",
             error_class=type(error).__name__,
             message=str(getattr(error, "orig", None) or error),
             applied=_counts(applied),
