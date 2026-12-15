@@ -206,6 +206,11 @@ wheels = [
 ]
 
 [[package]]
+name = "coa-paris1"
+version = "0.1.0"
+source = { editable = "institutions/paris1" }
+
+[[package]]
 name = "coa-stub"
 version = "0.1.0"
 source = { editable = "tests/plugins/stub" }
@@ -235,11 +240,15 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "coa-paris1" },
     { name = "coa-stub" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
     { name = "testcontainers" },
+]
+paris1 = [
+    { name = "coa-paris1" },
 ]
 
 [package.metadata]
@@ -255,12 +264,14 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "coa-paris1", editable = "institutions/paris1" },
     { name = "coa-stub", editable = "tests/plugins/stub" },
     { name = "mypy", specifier = "~=2.4.1" },
     { name = "pytest", specifier = "~=9.2.0" },
     { name = "ruff", specifier = "~=0.17.6" },
     { name = "testcontainers", extras = ["postgres"], specifier = "~=4.15.0" },
 ]
+paris1 = [{ name = "coa-paris1", editable = "institutions/paris1" }]
 
 [[package]]
 name = "docker"
