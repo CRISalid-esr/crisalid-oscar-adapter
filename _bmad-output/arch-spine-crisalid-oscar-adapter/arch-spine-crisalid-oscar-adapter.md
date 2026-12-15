@@ -287,7 +287,7 @@ The project description's extraction columns sit on PROJECT. A project reaches i
 
 | Contract | Status | Owning epic | Canonical path |
 |---|---|---|---|
-| Target model: intermediate database schema and semver | Planned | E01 | `src/coa/target/` (`records.py`, `vocab.py`, `tables.py`, `version.py`) and `src/coa/target/migrations/`. Design: [E01 tech design](../initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md) |
+| Target model: intermediate database schema and semver | Built | E01 | `src/coa/target/` (`records.py`, `vocab.py`, `tables.py`, `version.py`) and `src/coa/target/migrations/`. Design: [E01 tech design](../initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md) |
 | Oscar read model: mapped classes for plugins | Planned | E02 | `src/coa/oscar/`. Design: [E02 tech design](../initiative-crisalid-oscar-adapter/tickets/epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh.md) |
 | Plugin transformation interface and entry point `coa.institutions` | Planned | E02 | `src/coa/plugins/`. Design: [E02 tech design](../initiative-crisalid-oscar-adapter/tickets/epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh.md) |
 | Extraction configuration: field, document type ids, prompt template and its variables, configuration version | Planned | E04 | `src/coa/extraction/` |
