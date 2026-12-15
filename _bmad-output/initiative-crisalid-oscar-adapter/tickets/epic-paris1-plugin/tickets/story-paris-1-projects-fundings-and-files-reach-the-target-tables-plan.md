@@ -110,7 +110,7 @@ context:
 - A mapped currency on an activity without amount keeps its ISO code (amount null); the target `CHECK` allows it.
 - Discipline label with a code and an empty rest (`SH2 - `) keeps the whole Oscar label as `label`.
 - CI: new job `paris1-install` (no matrix) checks `uv sync --locked --no-dev --group paris1` and the entry point; the Paris 1 tests run in the existing PG 16/18 matrix job.
-- Manual risk check against the local Oscar copy (2026-12-15, run by the maintainer; counts kept out of the repository): fundings per status match a read-only count of in-scope activities per status; no unexpected status logged; no unmapped currency. Project and file version totals still to compare against Oscar's own count.
+- Manual risk check against the local Oscar copy (2026-12-15, run by the maintainer; counts kept out of the repository): fundings per status match a read-only count of in-scope activities per status; no unexpected status logged; no unmapped currency. Project, funding and file version totals also match Oscar's own count. Risk check complete.
 
 ## Plan Change Log
 
