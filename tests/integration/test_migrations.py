@@ -48,14 +48,14 @@ def test_upgrade_head_creates_schemas_meta_and_version_table(migrated: TargetDat
     engine = migrated.owner_engine()
     with engine.connect() as conn:
         version = conn.execute(text("select version_num from coa_internal.alembic_version"))
-        assert version.scalar_one() == "0002"
-        assert conn.execute(text("select count(*) from coa.coa_meta")).scalar_one() == 0
+        assert version.scalar_one() == "0003"
+        assert conn.execute(text("select count(*) from coa.coa_meta")).scalar_one() == 1
     engine.dispose()
 
 
 # E01-REQ-11: CDB reads
 def test_cdb_can_select_coa_meta(cdb_conn: Connection) -> None:
-    assert cdb_conn.execute(text("select count(*) from coa.coa_meta")).scalar_one() == 0
+    assert cdb_conn.execute(text("select count(*) from coa.coa_meta")).scalar_one() == 1
 
 
 # INV-3: CDB writes are refused
@@ -126,7 +126,7 @@ def test_upgrade_downgrade_upgrade_round_trip(target_db: TargetDatabase) -> None
     assert _table_exists(target_db, "coa.coa_meta")
     cdb = target_db.cdb_engine()
     with cdb.connect() as conn:
-        assert conn.execute(text("select count(*) from coa.coa_meta")).scalar_one() == 0
+        assert conn.execute(text("select count(*) from coa.coa_meta")).scalar_one() == 1
     cdb.dispose()
 
 
