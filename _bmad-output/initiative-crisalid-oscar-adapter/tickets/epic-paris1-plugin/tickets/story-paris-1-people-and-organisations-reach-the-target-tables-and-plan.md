@@ -79,7 +79,7 @@ context:
 - [x] `tests/institutions/paris1/test_refresh.py` -- end-to-end counts for all seven tables; second run zero changes.
 - [x] `tests/institutions/paris1/test_no_institution_in_coa.py` -- add person and organisation role labels to the forbidden list.
 - [ ] HITL: maintainer runs SC-1 and SC-2 against the local Paris 1 Oscar copy and the ticket's risk check (person and organisation counts vs a read-only count of referenced rows), results kept out of the repo, and reports the first full run's duration.
-- [ ] `_bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md` -- Operational envelope gives twice that duration; delete the refresh-duration open question.
+- [x] `_bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md` -- Operational envelope gives twice that duration; delete the refresh-duration open question.
 
 **Acceptance Criteria:**
 - SC-1: WHEN the maintainer runs `coa refresh` with `paris1` against the local Paris 1 Oscar copy, the run shall end `succeeded` with counts for every target table.
@@ -91,11 +91,24 @@ context:
 - Link loads go through `_live` (`status IS NULL OR status <> 0` plus non-null foreign keys) and `_where_in`, which splits `IN` lists into batches of 5000 ids. Roles are `selectinload`ed.
 - Link dates are aware `OscarTimestamp`s already in `COA_OSCAR_TIMEZONE`, so `.date()` gives the calendar day; a fixture link at 00:30 checks the day is not shifted to UTC.
 - The cycle log line carries `source_key` only; the "logs carry no activity content" test allows that field.
-- Remaining: the HITL task (SC-1, SC-2, risk check, first full run duration) and the spine update that depends on its measurement.
+- Real data (2026-12-15, maintainer, local Paris 1 Oscar copy through a `SELECT`-only role; counts kept out of the repository):
+  - SC-1: first full refresh `succeeded`, created rows in all seven tables, run row duration 14.4 s. Spine: shortest interval 30 s; open question deleted.
+  - INV-8: an unchanged rerun counted zero changes in every table.
+  - SC-2: an activity update was counted (one funding updated). The create and delete, and the risk check, are still to run.
+- Review fix: `test_dirty_project_and_work_package_person_links` covers `projectmember` rows with a null person, role or project, a `workpackageperson` row with a null work package, and null-status rows of both, which stay.
+- `tests/unit/test_open_document.py::test_unset_root_raises` fails locally when `.env` sets `COA_OSCAR_DOCUMENT_ROOT`; it passes without `.env`, as in CI. Deferred.
 
 ## Plan Change Log
 
 ## Review Triage Log
+
+**Pass 1 (quick lens):** high 0, medium 0, low 1, false 2, maybe-false 0.
+
+| # | Finding | Verdict | Route | Evidence |
+|---|---------|---------|-------|----------|
+| 1 | SC-1, SC-2 and the risk check not shown in the diff | false | reject | Manual HITL checks, not a code defect; SC-1 since run by the maintainer, SC-2 and risk check in progress. |
+| 2 | Spine gives no refresh interval figure | false | reject | HITL-dependent; filled after the first real run (30 s) and the open question deleted. |
+| 3 | AD-37 fixtures lack `projectmember` null person/role, `workpackageperson` null work package, null-status rows on both | low | patch | Code filtered them (`_live`), no test proved it; added `test_dirty_project_and_work_package_person_links`. |
 
 ## Design Notes
 

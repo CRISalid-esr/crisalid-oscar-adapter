@@ -511,6 +511,33 @@ def test_dirty_links_leave_scope_and_references_resolve(oscar: OscarDatabase) ->
         assert p.parent_key is None or p.parent_key in projects
 
 
+# AD-37: project and work package person links with a null column leave scope; null status stays
+def test_dirty_project_and_work_package_person_links(oscar: OscarDatabase) -> None:
+    baseline, _ = _transform(oscar)
+    oscar.execute(
+        "INSERT INTO projectmember (id, status, person_id, project_id, roleobj_id) VALUES "
+        "(100, 1, NULL, 1, 1), (101, 1, 3, 1, NULL), (102, 1, 3, NULL, 1);"
+        "INSERT INTO projectmember (id, status, datestart, dateend, person_id, project_id, "
+        "roleobj_id) VALUES (103, NULL, '2022-01-01 12:00:00', NULL, 2, 1, 1);"
+        "INSERT INTO workpackageperson (id, status, workpackage_id, person_id, duration) VALUES "
+        "(100, 1, NULL, 1, 5), (101, NULL, 1, 2, 8)"
+    )
+    snapshot, _ = _transform(oscar)
+    added = {p.source_key for p in snapshot.participations} - {
+        p.source_key for p in baseline.participations
+    }
+    assert added == {
+        "oscar:participation:1:2:principal_investigator",
+        "oscar:workpackageperson:101",
+    }
+    participations = _by_key(snapshot.participations)
+    blaise_pi = participations["oscar:participation:1:2:principal_investigator"]
+    assert (blaise_pi.start_date, blaise_pi.end_date) == (date(2022, 1, 1), None)
+    # Blaise is a project member on activity 2, his only mapped role there.
+    assert participations["oscar:workpackageperson:101"].role == "project_member"
+    assert [p.source_key for p in snapshot.persons] == ["oscar:person:1", "oscar:person:2"]
+
+
 # AD-29, AD-35: the only setting
 def test_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
