@@ -3,7 +3,7 @@ title: 'CDB reads the coa schema and nothing else'
 type: feature
 ticket: '1'
 created: '2026-12-15'
-status: built
+status: done
 baseline_revision: '28b3b30ffa8b2a7729e75e25f85d34cfb67ce8c5'
 route: full
 route_source: auto
