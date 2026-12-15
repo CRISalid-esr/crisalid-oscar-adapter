@@ -3,7 +3,7 @@ title: 'Stub records reach the target tables'
 type: feature
 ticket: '1'
 created: '2026-12-15'
-status: built
+status: done
 baseline_revision: 'e0c1797668e778408f73b804caca8fcf4359c3ea'
 route: full
 route_source: auto
