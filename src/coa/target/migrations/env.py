@@ -11,7 +11,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool, text
 
 from coa.target.settings import TargetSettings
-from coa.target.tables import COA_INTERNAL, metadata
+from coa.target.tables import COA, COA_INTERNAL, metadata
 
 config = context.config
 if config.config_file_name is not None:
@@ -28,6 +28,13 @@ def _settings() -> TargetSettings:
     return settings
 
 
+def _include_name(name: str | None, type_: str, parent_names: object) -> bool:
+    """Limit autogenerate reflection to the schemas COA owns."""
+    if type_ == "schema":
+        return name in (COA, COA_INTERNAL)
+    return True
+
+
 def run_migrations_online() -> None:
     settings = _settings()
     engine = create_engine(settings.target_database_url, poolclass=pool.NullPool)
@@ -37,6 +44,7 @@ def run_migrations_online() -> None:
             target_metadata=metadata,
             version_table_schema=COA_INTERNAL,
             include_schemas=True,
+            include_name=_include_name,
             transaction_per_migration=False,
         )
         with context.begin_transaction():
