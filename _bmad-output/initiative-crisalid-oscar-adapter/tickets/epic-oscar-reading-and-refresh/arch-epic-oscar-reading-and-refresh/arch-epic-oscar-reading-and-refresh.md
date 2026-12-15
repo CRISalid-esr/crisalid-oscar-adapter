@@ -2,7 +2,7 @@
 title: "Oscar reading and refresh — Epic Technical Design"
 template: arch-epic
 label: "Epic Technical Design"
-version: 1.1.0
+version: 1.2.0
 status: final
 created: "2026-12-15"
 updated: "2026-12-15"
@@ -165,8 +165,8 @@ def apply_plan(plan: RefreshPlan, engine: Engine,
 | Exit code | Meaning |
 |---|---|
 | `0` | Refresh succeeded, or skipped because another `coa refresh` holds the lock |
-| `1` | Refresh failed: plugin error, invalid snapshot, delete guard, write error |
-| `2` | Configuration error: missing setting, unknown plugin |
+| `1` | Refresh failed: plugin load or plugin error, target unreachable, invalid snapshot, delete guard, write error |
+| `2` | Configuration error: missing or invalid setting, unknown plugin. Settings and plugin lookup run before the lock, so exit 2 writes no run row |
 
 
 ## Data schema and migrations
@@ -206,6 +206,14 @@ sequenceDiagram
   participant PL as plugin
   participant ODB as Oscar DB
   participant SY as coa.sync
+  CLI->>CLI: read settings, load_plugin(COA_INSTITUTION)
+  alt configuration error
+    CLI-->>CLI: exit 2, no run row, no connection
+  end
+  CLI->>IDB: open lock connection
+  alt target unreachable
+    CLI-->>CLI: exit 1, Oscar not read
+  end
   CLI->>IDB: pg_try_advisory_lock(refresh)
   alt lock held by another run
     CLI->>IDB: insert run row (skipped)
@@ -213,7 +221,6 @@ sequenceDiagram
   end
   CLI->>IDB: mark older running refresh rows abandoned
   CLI->>IDB: insert run row (running)
-  CLI->>CLI: load_plugin(COA_INSTITUTION)
   CLI->>PL: transform(read-only session)
   PL->>ODB: SELECT (READ ONLY)
   PL-->>CLI: TargetSnapshot
