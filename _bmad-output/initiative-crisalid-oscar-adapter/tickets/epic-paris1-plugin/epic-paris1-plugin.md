@@ -13,6 +13,7 @@ sources:
   - "https://www.esup-portail.org/wiki/spaces/ESUPCRISalid/pages/1814593557/Ajout+des+donn%C3%A9es+OSCAR+Paris+1+dans+IKG+-+Projects+contributions+fundings"
 companions:
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/paris1-mapping.md
+  - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/arch-epic-paris1-plugin/arch-epic-paris1-plugin.md
 after: [epic-oscar-reading-and-refresh]
 refined: false
 risk: medium
@@ -44,7 +45,7 @@ Bound by the initiative's INV-1, INV-4, INV-5, INV-6 and INV-8.
 
 - **E03-REQ-01 — Plugin package:** `coa_paris1` shall install from `institutions/paris1/` as its own package and register as `paris1` in the `coa.institutions` entry-point group (AD-2, INV-6).
 - **E03-REQ-02 — Activity type scope:** `coa_paris1` shall take only activities whose type is "subvention" or a descendant of it in the `activitytype` tree (wiki).
-- **E03-REQ-03 — Status scope:** `coa_paris1` shall leave out activities with status 102, 104, 105, 107, 220 or 404 (wiki).
+- **E03-REQ-03 — Status scope:** `coa_paris1` shall take only activities whose status is one of the 14 statuses of the companion's status table, which leaves out 102, 104, 105, 107, 220 and 404 (wiki, tech design AD-29).
 - **E03-REQ-04 — No project:** `coa_paris1` shall leave out activities that belong to no Oscar project (wiki).
 - **E03-REQ-05 — Projects:** `coa_paris1` shall return one project record per Oscar project with an in-scope activity, its name from `label` and its acronym when not empty (wiki).
 - **E03-REQ-06 — Project status:** `coa_paris1` shall give a project the highest status its in-scope activities map to, in the order the companion sets (wiki).
@@ -90,14 +91,15 @@ Bound by the initiative's INV-1, INV-4, INV-5, INV-6 and INV-8.
 - architecture — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh.md, sections AD-20, AD-21, AD-23, Spine impact and deferred (hand-offs to E03)
 - mapping — Paris 1 mapping wiki, "Ajout des données OSCAR Paris 1 dans IKG", updated 2026-12-11
 - companion — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/paris1-mapping.md, status, role, identifier and key tables
+- architecture — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/arch-epic-paris1-plugin/arch-epic-paris1-plugin.md, sections Story seam contracts, Invariants and decisions (AD-28 to AD-37)
 
 ## Notes
 
-- Assumption: The plugin finds the "subvention" root type by its `activitytype` label; the tech design picks label or setting.
-- Assumption: Currency keeps the Oscar currency label; the wiki's `CURRENCY_MAP` to ISO codes is not published.
-- Assumption: A participation merged across several activities carries no `funding_key`; the tech design confirms.
-- Assumption: Project-level person roles (`projectmember`) are kept; the project-level exclusion covers organisation roles only.
-- Assumption: Project and funding dates come from `activity.datestart` and `activity.dateend`; the wiki's `activitydate` milestones are not read.
+- Decision (2026-12-15): The plugin finds the "subvention" root type by the label in setting `COA_PARIS1_ROOT_ACTIVITY_TYPE`, default `Subvention` (tech design AD-29).
+- Decision (2026-12-15): The plugin maps the Oscar currency label to an ISO 4217 code with a fixed table. An unmapped currency leaves amount and currency null (tech design AD-33).
+- Decision (2026-12-15): A merged participation never carries a `funding_key` (tech design AD-31).
+- Decision (2026-12-15): Project-level person roles (`projectmember`) are kept and merged with activity roles; the project-level exclusion covers organisation roles only (tech design AD-31).
+- Decision (2026-12-15): Project and funding dates come from `activity.datestart` and `activity.dateend`; the wiki's `activitydate` milestones are not read.
 - Decision (2026-12-15): Activities without an Oscar project are out of scope, as the wiki says. This supersedes the E02 tech design hand-off that built a project per such activity.
 - Decision (2026-12-15): Every local file of an in-scope activity becomes a file version, whatever its document type.
 - Decision (2026-12-15): Project dates are the earliest start and latest end across its in-scope activities. The funding amount is `activity.amount` as stored: requested before the award, granted after.
