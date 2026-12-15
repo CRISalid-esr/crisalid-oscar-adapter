@@ -2,7 +2,7 @@
 title: "Oscar reading and refresh — Epic Technical Design"
 template: arch-epic
 label: "Epic Technical Design"
-version: 1.3.0
+version: 1.3.1
 status: final
 created: "2026-12-15"
 updated: "2026-12-15"
@@ -397,9 +397,9 @@ E02 adds two dependencies, both pinned by the spine (checked 2026-12-06, not che
 
 **Hand-offs to E03:**
 
-- Activities without a project exist. `funding.project_key` is `NOT NULL`, so the Paris 1 plugin builds a project for each one.
-- `activity.numbers` is serialized PHP. The plugin decodes it for funding identifiers.
-- `contractdocument.location` may hold a URL. The plugin returns only local file versions.
+- Activities without a project exist. Superseded by the E03 epic decision of 2026-12-15: they are out of Paris 1 scope ([E03 tech design](../../epic-paris1-plugin/arch-epic-paris1-plugin/arch-epic-paris1-plugin.md), AD-29).
+- `activity.numbers` is serialized PHP. Superseded by the E03 epic decision of 2026-12-15: the only funding identifier is `activity.oscarnum`, and the Paris 1 plugin does not read `activity.numbers`.
+- `contractdocument.location` may hold a URL. The plugin returns only local file versions. E03 also leaves out deleted versions (`status = 5`, E03 AD-34).
 
 **Deferred to `bmad-build`:** file names inside each module, fixture rows, the stub's records, the CI job layout, and the `structlog` processor chain.
 
