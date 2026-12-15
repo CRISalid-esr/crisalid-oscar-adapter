@@ -24,3 +24,17 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run pytest
+
+  paris1-install:
+    name: paris1 plugin installs alone (AD-28)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --locked --no-dev --group paris1
+      - run: >-
+          uv run --no-sync python -c
+          "import coa_paris1; from coa.plugins import load_plugin;
+          assert load_plugin('paris1') is coa_paris1.create_plugin"

@@ -19,14 +19,17 @@ coa = "coa.cli:app"
 
 [dependency-groups]
 dev = [
+    "coa-paris1",
     "coa-stub",
     "mypy~=2.4.1",
     "pytest~=9.2.0",
     "ruff~=0.17.6",
     "testcontainers[postgres]~=4.15.0",
 ]
+paris1 = ["coa-paris1"]
 
 [tool.uv.sources]
+coa-paris1 = { path = "institutions/paris1", editable = true }
 coa-stub = { path = "tests/plugins/stub", editable = true }
 
 [build-system]
@@ -46,9 +49,9 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
-# The stub plugin package lives under tests/ but imports as top-level `coa_stub`.
-mypy_path = "src,.,tests/plugins/stub/src"
+files = ["src", "tests", "institutions/paris1/src"]
+# Plugin packages live outside src/ but import as top-level `coa_stub` and `coa_paris1`.
+mypy_path = "src,.,tests/plugins/stub/src,institutions/paris1/src"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]

@@ -1,0 +1,185 @@
+"""`coa refresh` end to end with `COA_INSTITUTION=paris1` (E03-REQ-01, SC-3, INV-6, INV-8).
+
+Each test changes to a temporary directory, so a developer `.env` is never read. Rows are
+synthetic (INV-4). Every run's stdout is checked to be JSON lines sharing one `run_id`.
+"""
+
+import json
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import coa_paris1
+import pytest
+from coa_paris1 import Paris1Plugin
+from sqlalchemy import URL, text
+from typer.testing import CliRunner
+
+from coa import cli
+from coa.plugins import load_plugin
+from coa.target.tables import TARGET_TABLES
+from tests.conftest import OscarDatabase, TargetDatabase
+
+ROWS_SQL = Path(__file__).with_name("paris1_rows.sql")
+SOURCE_SYSTEM = "oscar-test"
+
+
+@dataclass(frozen=True)
+class Env:
+    target: TargetDatabase
+    oscar: OscarDatabase
+
+    def rows(self, table: str) -> list[Any]:
+        engine = self.target.owner_engine()
+        with engine.connect() as conn:
+            rows = list(conn.execute(text(f"select * from coa.{table} order by source_key")))
+        engine.dispose()
+        return rows
+
+    def counts(self) -> dict[str, int]:
+        return {t.name: len(self.rows(t.name)) for t in TARGET_TABLES}
+
+    def by_key(self) -> dict[str, Any]:
+        return {r.source_key: r for t in TARGET_TABLES for r in self.rows(t.name)}
+
+    def runs(self) -> list[Any]:
+        """Run rows, oldest first."""
+        engine = self.target.owner_engine()
+        with engine.connect() as conn:
+            rows = list(conn.execute(text("select * from coa_internal.run order by started_at")))
+        engine.dispose()
+        return rows
+
+
+def _url(url: URL) -> str:
+    return url.render_as_string(hide_password=False)
+
+
+@pytest.fixture
+def env(
+    target_db: TargetDatabase,
+    oscar_db: OscarDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> Iterator[Env]:
+    target_db.upgrade()
+    oscar_db.execute(ROWS_SQL.read_text(encoding="utf-8"))
+    monkeypatch.chdir(tmp_path)
+    for name in (
+        "COA_CDB_ROLE",
+        "COA_OSCAR_TIMEZONE",
+        "COA_MAX_DELETE_RATIO",
+        "COA_PARIS1_ROOT_ACTIVITY_TYPE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("COA_INSTITUTION", "paris1")
+    monkeypatch.setenv("COA_SOURCE_SYSTEM", SOURCE_SYSTEM)
+    monkeypatch.setenv("COA_OSCAR_DATABASE_URL", _url(oscar_db.reader_url))
+    monkeypatch.setenv("COA_TARGET_DATABASE_URL", _url(target_db.owner_url))
+    yield Env(target_db, oscar_db)
+
+
+def _run() -> tuple[int, str, uuid.UUID, list[dict[str, Any]]]:
+    """Run `coa refresh`; check every stdout line is JSON with one shared `run_id`."""
+    result = CliRunner().invoke(cli.app, ["refresh"])
+    lines = result.stdout.splitlines()
+    assert lines, result.output
+    events = [json.loads(line) for line in lines]
+    assert all(isinstance(event, dict) for event in events)
+    run_ids = {event["run_id"] for event in events}
+    assert len(run_ids) == 1, run_ids
+    return result.exit_code, result.output, uuid.UUID(run_ids.pop()), events
+
+
+def _counts_of(run: Any) -> dict[str, dict[str, int]]:
+    """Per-table counts of a run row, without the all-zero kinds."""
+    return {
+        table: {kind: n for kind, n in counts.items() if n}
+        for table, counts in run.counts.items()
+        if any(counts.values())
+    }
+
+
+# E03-REQ-01, INV-6: the entry point loads through coa.institutions
+def test_paris1_loads_by_name(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("COA_PARIS1_ROOT_ACTIVITY_TYPE", raising=False)
+    factory = load_plugin("paris1")
+    assert factory is coa_paris1.create_plugin
+    plugin = factory()
+    assert isinstance(plugin, Paris1Plugin)
+    assert plugin.root_activity_type == "Subventions"
+
+
+# SC-3, INV-8: refresh end to end, then an unchanged rerun changes nothing
+def test_paris1_refresh_end_to_end_and_idempotent(env: Env) -> None:
+    code, output, first_run, events = _run()
+    assert code == 0, output
+    assert env.counts() == {
+        "organisation": 0,
+        "person": 0,
+        "project": 3,
+        "funding": 6,
+        "participation": 0,
+        "organisation_role": 0,
+        "file_version": 2,
+    }
+    for row in env.rows("funding"):
+        assert row.source_system == SOURCE_SYSTEM
+    out_of_scope = [e for e in events if e["event"] == "activities out of scope"]
+    assert [(e["status"], e["count"]) for e in out_of_scope] == [(0, 2), ("null", 1)]
+    (currency,) = [e for e in events if e["event"] == "unmapped currency"]
+    assert (currency["label"], currency["count"], currency["level"]) == ("Couronne", 1, "warning")
+    first = env.by_key()
+    assert first["oscar:project:1"].status == "ongoing"
+    assert first["oscar:activity:2"].amount == Decimal("1234.56")
+
+    code, output, second_run, _ = _run()
+    assert code == 0, output
+    assert env.by_key() == first
+
+    runs = env.runs()
+    assert [r.id for r in runs] == [first_run, second_run]
+    assert all(r.status == "succeeded" and r.institution == "paris1" for r in runs)
+    assert _counts_of(runs[0]) == {
+        "project": {"created": 3},
+        "funding": {"created": 6},
+        "file_version": {"created": 2},
+    }
+    assert _counts_of(runs[1]) == {}
+    assert (runs[1].created, runs[1].updated, runs[1].deleted, runs[1].restored) == (0, 0, 0, 0)
+
+
+DUPLICATE_ROOT = (
+    "INSERT INTO activitytype (id, status, label, lft, rgt) VALUES (4, 1, 'Subventions', 7, 8)"
+)
+MISSING_ROOT = "UPDATE activitytype SET label = 'Autre' WHERE id = 1"
+
+
+# AD-29: root label missing or duplicated, or a blank setting, fails the run without writing
+@pytest.mark.parametrize("defect", ["missing", "duplicated", "blank"])
+def test_root_type_problems_fail_the_run(
+    env: Env, monkeypatch: pytest.MonkeyPatch, defect: str
+) -> None:
+    if defect == "missing":
+        env.oscar.execute(MISSING_ROOT)
+    elif defect == "duplicated":
+        env.oscar.execute(DUPLICATE_ROOT)
+    else:
+        monkeypatch.setenv("COA_PARIS1_ROOT_ACTIVITY_TYPE", "   ")
+    code, output, run_id, _ = _run()
+    assert code == 1, output
+    assert sum(env.counts().values()) == 0
+    (run,) = env.runs()
+    assert run.id == run_id
+    assert run.status == "failed"
+    assert run.counts == {}
+    if defect == "blank":
+        assert run.error.startswith("ValidationError: ")
+        assert "root_activity_type" in run.error
+    else:
+        assert run.error.startswith("RootActivityTypeError: ")
+        assert "'Subventions'" in run.error
