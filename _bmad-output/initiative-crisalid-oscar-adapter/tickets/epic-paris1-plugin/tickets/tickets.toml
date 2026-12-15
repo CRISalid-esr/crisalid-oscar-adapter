@@ -1,0 +1,33 @@
+# Stories of epic 3, in build order. One code lane: both stories write coa_paris1 and its end-to-end refresh test.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Paris 1 projects, fundings and files reach the target tables"
+description = "coa_paris1 installs as its own package, registers as paris1, and turns Paris 1's in-scope activities into projects, fundings and file versions. CI runs the stub and Paris 1 refreshes side by side; a person reads the Oscar currency labels from a local Oscar copy to fill the currency table."
+verify = "With COA_INSTITUTION=paris1 on synthetic Paris 1 fixtures, coa refresh writes one project per in-scope Oscar project, one funding per in-scope activity and one file version per local, non-deleted document; out-of-scope activities, an unmapped currency and a missing root type each behave as the tech design says; CI runs the stub and paris1 refreshes on PostgreSQL 16 and 18."
+covers = ["E03-REQ-01", "E03-REQ-02", "E03-REQ-03", "E03-REQ-04", "E03-REQ-05", "E03-REQ-06", "E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-10", "E03-REQ-11", "E03-REQ-20", "E03-REQ-21", "E03-REQ-22", "E03-REQ-24"]
+okrs = ["SC-3"]
+invariants = ["INV-1", "INV-4", "INV-5", "INV-6", "INV-8"]
+context = ["_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/arch-epic-paris1-plugin/arch-epic-paris1-plugin.md", "_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/paris1-mapping.md", "_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh.md"]
+references = ["architecture — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/arch-epic-paris1-plugin/arch-epic-paris1-plugin.md (Story seam contracts, Component and state flows, AD-28, AD-29, AD-30, AD-33, AD-34, AD-35, AD-36, AD-37)", "mapping — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/paris1-mapping.md (Activity status, Identifiers, Keys)"]
+after = ["epic-oscar-reading-and-refresh"]
+hitl = true
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Paris 1 people and organisations reach the target tables, and Paris 1 runs for real"
+description = "On story 1's plugin, coa_paris1 adds work packages, participations, organisation roles, and the persons and organisations they reference. A person then runs full refreshes against a local copy of Paris 1's Oscar to prove the epic's Done when and record the refresh duration in the spine."
+verify = "With COA_INSTITUTION=paris1 on synthetic fixtures, merged participations, work package participations and organisation roles appear with the persons and organisations they reference, parent chains included and cycles broken; against a local copy of Paris 1's Oscar, a full refresh succeeds, a later refresh picks up a creation, an update and a delete, and the spine holds twice the measured duration."
+covers = ["E03-REQ-12", "E03-REQ-13", "E03-REQ-14", "E03-REQ-15", "E03-REQ-16", "E03-REQ-17", "E03-REQ-18", "E03-REQ-19", "E03-REQ-23"]
+okrs = ["SC-1", "SC-2"]
+invariants = ["INV-1", "INV-4", "INV-5", "INV-8"]
+context = ["_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/arch-epic-paris1-plugin/arch-epic-paris1-plugin.md", "_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/paris1-mapping.md", "_bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md"]
+references = ["architecture — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/arch-epic-paris1-plugin/arch-epic-paris1-plugin.md (Story seam contracts, Component and state flows, AD-30, AD-31, AD-32, AD-37, Spine impact and deferred)", "mapping — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/paris1-mapping.md (Person roles, Organisation roles, Identifiers, Keys)", "architecture — _bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md (Operational envelope, Open questions)"]
+after = [1]
+hitl = true
+risk = "high"
+refine = true
