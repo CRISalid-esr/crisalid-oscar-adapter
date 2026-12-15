@@ -2,7 +2,7 @@
 title: "Oscar reading and refresh — Epic Technical Design"
 template: arch-epic
 label: "Epic Technical Design"
-version: 1.2.0
+version: 1.3.0
 status: final
 created: "2026-12-15"
 updated: "2026-12-15"
@@ -165,7 +165,7 @@ def apply_plan(plan: RefreshPlan, engine: Engine,
 | Exit code | Meaning |
 |---|---|
 | `0` | Refresh succeeded, or skipped because another `coa refresh` holds the lock |
-| `1` | Refresh failed: plugin load or plugin error, target unreachable, invalid snapshot, delete guard, write error |
+| `1` | Refresh failed: plugin load or plugin error, target unreachable, invalid snapshot, delete guard, write error, unexpected error (`refresh failed`) |
 | `2` | Configuration error: missing or invalid setting, unknown plugin. Settings and plugin lookup run before the lock, so exit 2 writes no run row |
 
 
@@ -333,6 +333,7 @@ stateDiagram-v2
 - **Rule:** `coa.cli` takes the run lock before it inserts the run row.
 - **Rule:** `coa.cli` writes the run row in its own short transactions: once at start, once at end.
 - **Rule:** IF another run holds the lock, THEN `coa.cli` logs the skip, inserts a `skipped` row and exits 0 (E02-REQ-22).
+- **Rule:** IF an unexpected exception occurs after transform, THEN `coa.cli` logs `refresh failed`, marks the row `failed` with the applied counts and exits 1, so no run that holds the lock leaves its row `running`.
 - **Rule:** WHEN a run takes the lock, `coa.cli` sets older `running` rows of the same command to `abandoned`.
 - **Rule:** IF a run fails after phase 1 starts, THEN `coa.cli` records the applied counts, not the planned counts.
 - **Rule:** `coa.cli` binds `run_id` in `structlog` context variables, so every log line carries it (E02-REQ-24).
