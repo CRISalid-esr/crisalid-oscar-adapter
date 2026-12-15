@@ -25,6 +25,25 @@ uv run alembic upgrade head   # migrate the intermediate database
 (`postgresql+psycopg://...`). Migrations run as that role. `COA_CDB_ROLE` names the role CDB
 connects as: it must already exist, and the migrations grant it read access to schema `coa`.
 
+## Refresh
+
+```bash
+uv run coa refresh
+```
+
+`coa refresh` reads the institution's Oscar scope through the plugin named by
+`COA_INSTITUTION` and writes it to schema `coa`. Exit codes: `0` succeeded or skipped, `1`
+failed, `2` configuration error.
+
+- **Lock:** one refresh at a time. A run holds a PostgreSQL advisory lock on the intermediate
+  database; a run that finds it held logs `refresh skipped` and exits `0`.
+- **Run table:** each run that reaches the lock writes one row to `coa_internal.run`
+  (status `running`, `succeeded`, `failed`, `skipped` or `abandoned`), with per-table counts
+  and totals of the rows it wrote and, on failure, the exception class and message. A
+  `running` row left by a dead run becomes `abandoned` at the next run. CDB cannot read it.
+- **Logs:** every stdout line is one JSON object carrying the run's `run_id`, the `id` of its
+  run row.
+
 ## Test
 
 ```bash

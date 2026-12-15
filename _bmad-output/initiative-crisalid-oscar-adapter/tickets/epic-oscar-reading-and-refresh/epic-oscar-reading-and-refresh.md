@@ -46,8 +46,8 @@ Bound by the initiative's INV-1, INV-2, INV-5, INV-6, INV-7, INV-8 and INV-10.
 - **E02-REQ-05 — Plugin interface:** `coa.plugins` shall define a transformation interface that receives an Oscar read-model session and returns target records (AD-8).
 - **E02-REQ-06 — Plugin loading:** `coa refresh` shall load the plugin named in configuration from the `coa.institutions` entry-point group (AD-2, INV-6).
 - **E02-REQ-07 — Unknown plugin:** IF no installed plugin has the configured name, THEN `coa refresh` shall exit non-zero, naming it, before reading Oscar.
-- **E02-REQ-08 — Transform first:** `coa refresh` shall obtain every target record from the plugin before its first write to the intermediate database.
-- **E02-REQ-09 — Plugin failure:** IF the plugin raises an error, THEN `coa refresh` shall log it and exit non-zero without writing.
+- **E02-REQ-08 — Transform first:** `coa refresh` shall obtain every target record from the plugin before its first write to schema `coa`. The run row in `coa_internal` is not such a write.
+- **E02-REQ-09 — Plugin failure:** IF the plugin raises an error, THEN `coa refresh` shall log it and exit non-zero without writing to schema `coa`.
 - **E02-REQ-10 — Duplicate keys:** IF the plugin returns two records of one type with the same `source_key`, THEN `coa refresh` shall exit non-zero without writing (INV-8).
 - **E02-REQ-11 — Fingerprint:** `coa.sync` shall fingerprint each record as the SHA-256 of its canonical JSON form, with sorted keys and no bookkeeping fields (AD-3).
 - **E02-REQ-12 — Change classes:** Within its source system, `coa.sync` shall treat a new key as a creation, a changed fingerprint as an update, a missing key as a deletion.

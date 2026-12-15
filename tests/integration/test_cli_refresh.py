@@ -1,9 +1,12 @@
-"""`coa refresh` end to end against the fixture Oscar schema (E02-REQ-06 to -18, -25, SC-2).
+"""`coa refresh` end to end against the fixture Oscar schema (E02-REQ-06 to -25, SC-2).
 
 Each test changes to a temporary directory, so a developer `.env` is never read.
-Rows here are synthetic (INV-4).
+Rows here are synthetic (INV-4). Every run's stdout is checked to be JSON lines sharing one
+`run_id` (E02-REQ-24).
 """
 
+import json
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
@@ -18,6 +21,8 @@ from sqlalchemy import URL, create_engine, text
 from sqlalchemy.orm import Session
 from typer.testing import CliRunner
 
+import coa.oscar
+import coa.oscar.documents
 from coa import cli
 from coa.plugins import PluginFactory, TargetSnapshot
 from coa.sync import fingerprint
@@ -67,6 +72,18 @@ class Env:
     def by_key(self) -> dict[str, Any]:
         return {r.source_key: r for t in TARGET_TABLES for r in self.rows(t.name)}
 
+    def runs(self) -> list[Any]:
+        """Run rows, oldest first."""
+        engine = self.target.owner_engine()
+        with engine.connect() as conn:
+            rows = list(conn.execute(text("select * from coa_internal.run order by started_at")))
+        engine.dispose()
+        return rows
+
+    def run(self, run_id: uuid.UUID) -> Any:
+        (row,) = [r for r in self.runs() if r.id == run_id]
+        return row
+
 
 @pytest.fixture
 def env(
@@ -91,9 +108,38 @@ def _url(url: URL) -> str:
     return url.render_as_string(hide_password=False)
 
 
-def _run() -> tuple[int, str]:
+def _run() -> tuple[int, str, uuid.UUID]:
+    """Run `coa refresh`; check every stdout line is JSON with one shared `run_id`."""
     result = CliRunner().invoke(cli.app, ["refresh"])
-    return result.exit_code, result.output
+    lines = result.stdout.splitlines()
+    assert lines, result.output
+    events = [json.loads(line) for line in lines]
+    assert all(isinstance(event, dict) for event in events)
+    run_ids = {event["run_id"] for event in events}
+    assert len(run_ids) == 1, run_ids
+    return result.exit_code, result.output, uuid.UUID(run_ids.pop())
+
+
+def _counts_of(run: Any) -> dict[str, dict[str, int]]:
+    """Per-table counts of a run row, without the all-zero kinds."""
+    return {
+        table: {kind: n for kind, n in counts.items() if n}
+        for table, counts in run.counts.items()
+        if any(counts.values())
+    }
+
+
+def _assert_totals(run: Any) -> None:
+    for kind in ("created", "updated", "deleted", "restored"):
+        assert getattr(run, kind) == sum(c[kind] for c in run.counts.values())
+
+
+def _assert_failed_before_writing(run: Any, error_class: str) -> None:
+    assert run.status == "failed"
+    assert run.ended_at is not None
+    assert run.error.startswith(f"{error_class}: ")
+    assert (run.created, run.updated, run.deleted, run.restored) == (None, None, None, None)
+    assert run.counts == {}
 
 
 def _use_plugin(monkeypatch: pytest.MonkeyPatch, transform: Any) -> None:
@@ -114,9 +160,15 @@ def _recomputed(table: str, row: Any) -> str:
     return fingerprint(RECORD_TYPES[table].model_validate(values))
 
 
-# E02-REQ-25, -16, -11: the stub refresh, run without COA_CDB_ROLE
-def test_stub_refresh_end_to_end(env: Env) -> None:
-    code, output = _run()
+def _no_documents(source_path: str, settings: Any = None) -> Any:
+    raise AssertionError(f"coa refresh opened an Oscar document: {source_path}")
+
+
+# E02-REQ-25, -16, -11, -23: the stub refresh, run without COA_CDB_ROLE, opens no document
+def test_stub_refresh_end_to_end(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(coa.oscar, "open_document", _no_documents)
+    monkeypatch.setattr(coa.oscar.documents, "open_document", _no_documents)
+    code, output, run_id = _run()
     assert code == 0, output
 
     assert env.counts() == {
@@ -149,6 +201,13 @@ def test_stub_refresh_end_to_end(env: Env) -> None:
     assert document.uploaded_at == datetime(2026, 3, 15, 8, 30, tzinfo=UTC)
     assert document.confidential is True
 
+    (run,) = env.runs()
+    assert run.id == run_id
+    assert (run.command, run.institution, run.source_system) == ("refresh", "stub", SOURCE_SYSTEM)
+    assert run.status == "succeeded"
+    assert run.ended_at >= run.started_at
+    assert run.error is None
+
 
 # E02-REQ-07: unknown plugin
 def test_unknown_plugin_exits_2_without_connecting(
@@ -157,10 +216,11 @@ def test_unknown_plugin_exits_2_without_connecting(
     monkeypatch.setenv("COA_INSTITUTION", "nope")
     monkeypatch.setenv("COA_OSCAR_DATABASE_URL", UNREACHABLE)
     monkeypatch.setenv("COA_TARGET_DATABASE_URL", UNREACHABLE)
-    code, output = _run()
+    code, output, _ = _run()
     assert code == 2, output
     assert "nope" in output
     assert "connection" not in output.lower()
+    assert env.runs() == []
 
 
 # CLI contract: missing setting
@@ -171,30 +231,35 @@ def test_missing_setting_exits_2_naming_it(
     env: Env, monkeypatch: pytest.MonkeyPatch, setting: str
 ) -> None:
     monkeypatch.delenv(setting)
-    code, output = _run()
+    code, output, _ = _run()
     assert code == 2, output
     assert setting in output
     assert sum(env.counts().values()) == 0
+    assert env.runs() == []
 
 
 def test_invalid_setting_exits_2_naming_it(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("COA_OSCAR_TIMEZONE", "Mars/Base")
-    code, output = _run()
+    code, output, _ = _run()
     assert code == 2, output
     assert "COA_OSCAR_TIMEZONE" in output
+    assert env.runs() == []
 
 
-# E02-REQ-09: plugin error
+# E02-REQ-09, AD-24: plugin error
 def test_plugin_error_exits_1_and_writes_nothing(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     def boom(session: Session) -> TargetSnapshot:
         raise RuntimeError("boom")
 
     _use_plugin(monkeypatch, boom)
-    code, output = _run()
+    code, output, run_id = _run()
     assert code == 1, output
     assert "RuntimeError" in output
     assert "boom" in output
     assert sum(env.counts().values()) == 0
+    run = env.run(run_id)
+    _assert_failed_before_writing(run, "RuntimeError")
+    assert run.error == "RuntimeError: boom"
 
 
 def test_factory_error_exits_1(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -202,9 +267,10 @@ def test_factory_error_exits_1(env: Env, monkeypatch: pytest.MonkeyPatch) -> Non
         raise ValueError("no factory")
 
     monkeypatch.setattr(cli, "load_plugin", lambda name: broken_factory)
-    code, output = _run()
+    code, output, run_id = _run()
     assert code == 1, output
     assert "ValueError" in output
+    _assert_failed_before_writing(env.run(run_id), "ValueError")
 
 
 def test_plugin_import_error_exits_1(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -212,18 +278,109 @@ def test_plugin_import_error_exits_1(env: Env, monkeypatch: pytest.MonkeyPatch) 
         raise ImportError("cannot import coa_stub")
 
     monkeypatch.setattr(cli, "load_plugin", failing_load)
-    code, output = _run()
+    code, output, _ = _run()
     assert code == 1, output
     assert "ImportError" in output
     assert "cannot import coa_stub" in output
     assert sum(env.counts().values()) == 0
+    assert env.runs() == []
 
 
 def test_malformed_target_url_exits_1(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("COA_TARGET_DATABASE_URL", "not a url")
-    code, output = _run()
+    code, output, _ = _run()
     assert code == 1, output
     assert "ArgumentError" in output
+    assert env.runs() == []
+
+
+def _recording_plugin(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Use the stub plugin, recording each `transform` call."""
+    calls: list[str] = []
+
+    def recording(session: Session) -> TargetSnapshot:
+        calls.append("transform")
+        return StubPlugin().transform(session)
+
+    _use_plugin(monkeypatch, recording)
+    return calls
+
+
+# AD-24: valid settings, target unreachable
+def test_unreachable_target_exits_1_without_reading_oscar(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _recording_plugin(monkeypatch)
+    monkeypatch.setenv("COA_TARGET_DATABASE_URL", UNREACHABLE)
+    code, output, _ = _run()
+    assert code == 1, output
+    assert "target unreachable" in output
+    assert calls == []
+    assert env.runs() == []
+
+
+# E02-REQ-21, -22, AD-25: another refresh holds the lock
+def test_lock_held_skips_and_exits_0(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _recording_plugin(monkeypatch)
+    holder = env.target.owner_engine()
+    with holder.connect() as conn:
+        conn.execute(text("select pg_advisory_lock(:k)"), {"k": cli.REFRESH_LOCK_KEY})
+        code, output, run_id = _run()
+        conn.execute(text("select pg_advisory_unlock(:k)"), {"k": cli.REFRESH_LOCK_KEY})
+    holder.dispose()
+
+    assert code == 0, output
+    assert "refresh skipped" in output
+    assert calls == []
+    assert sum(env.counts().values()) == 0
+    (run,) = env.runs()
+    assert run.id == run_id
+    assert run.status == "skipped"
+    assert run.ended_at is not None
+    assert (run.created, run.updated, run.deleted, run.restored) == (None, None, None, None)
+    assert run.counts == {}
+    assert run.error is None
+
+
+# E02-REQ-21: a finished run releases the lock; the next one takes it
+def test_lock_released_after_run(env: Env) -> None:
+    for _ in range(2):
+        code, output, run_id = _run()
+        assert code == 0, output
+        assert env.run(run_id).status == "succeeded"
+    engine = env.target.owner_engine()
+    with engine.connect() as conn:
+        held = conn.execute(
+            text(
+                "select count(*) from pg_locks where locktype = 'advisory' and database = "
+                "(select oid from pg_database where datname = current_database())"
+            )
+        )
+        assert held.scalar_one() == 0
+    engine.dispose()
+
+
+# AD-24: a running row left by a dead run is marked abandoned by the next run
+def test_stale_running_row_is_abandoned(env: Env) -> None:
+    stale, other = uuid.uuid4(), uuid.uuid4()
+    engine = env.target.owner_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into coa_internal.run (id, command, started_at, status) values "
+                "(:stale, 'refresh', now() - interval '1 hour', 'running'), "
+                "(:other, 'extract generate', now() - interval '1 hour', 'running')"
+            ),
+            {"stale": stale, "other": other},
+        )
+    engine.dispose()
+
+    code, output, run_id = _run()
+    assert code == 0, output
+    assert env.run(stale).status == "abandoned"
+    assert env.run(stale).ended_at is None
+    assert env.run(other).status == "running"
+    assert env.run(run_id).status == "succeeded"
 
 
 # E02-REQ-10, AD-21: invalid snapshot
@@ -252,19 +409,32 @@ def test_invalid_snapshot_exits_1_and_writes_nothing(
         snapshot = replace(snapshot, participations=(snapshot.participations[0], crossing))
 
     _use_plugin(monkeypatch, lambda session: snapshot)
-    code, output = _run()
+    code, output, run_id = _run()
     assert code == 1, output
     assert "InvalidSnapshotError" in output
     assert sum(env.counts().values()) == 0
+    _assert_failed_before_writing(env.run(run_id), "InvalidSnapshotError")
 
 
-# E02-REQ-18: a write error in the second tree
+# AD-24: an unexpected error after transform still marks the run failed
+def test_unexpected_error_marks_run_failed(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken_plan(*args: Any) -> Any:
+        raise KeyError("unexpected")
+
+    monkeypatch.setattr(cli, "plan_refresh", broken_plan)
+    code, output, run_id = _run()
+    assert code == 1, output
+    assert "refresh failed" in output
+    _assert_failed_before_writing(env.run(run_id), "KeyError")
+
+
+# E02-REQ-18, AD-24: a write error in the second tree
 def test_write_error_exits_1_and_keeps_committed_trees(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     snapshot = two_tree_snapshot(second_tree_amount_without_currency=True)
     _use_plugin(monkeypatch, lambda session: snapshot)
-    code, output = _run()
+    code, output, run_id = _run()
     assert code == 1, output
     assert "IntegrityError" in output
     assert [r.source_key for r in env.rows("project")] == [
@@ -273,10 +443,21 @@ def test_write_error_exits_1_and_keeps_committed_trees(
     ]
     assert len(env.rows("person")) == 1
 
+    # The applied counts of phase 1 and the first tree, not the planned counts.
+    run = env.run(run_id)
+    assert run.status == "failed"
+    assert run.ended_at is not None
+    assert run.error.startswith("IntegrityError: ")
+    assert _counts_of(run) == {table: {"created": n} for table, n in env.counts().items() if n}
+    _assert_totals(run)
+    assert run.created == sum(env.counts().values())
 
-# E02-REQ-08: no connection to the intermediate database before transform returns
+
+# E02-REQ-08: no schema coa write before transform returns; only the lock connection is open
 def test_no_target_connection_during_transform(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[int] = []
+    coa_rows: list[int] = []
+    statuses: list[str] = []
     database = env.target.owner_url.database
 
     def watching(session: Session) -> TargetSnapshot:
@@ -289,12 +470,16 @@ def test_no_target_connection_during_transform(env: Env, monkeypatch: pytest.Mon
                 ).scalar_one()
             )
         admin.dispose()
+        coa_rows.append(sum(env.counts().values()))
+        statuses.extend(run.status for run in env.runs())
         return StubPlugin().transform(session)
 
     _use_plugin(monkeypatch, watching)
-    code, output = _run()
+    code, output, _ = _run()
     assert code == 0, output
-    assert seen == [0]
+    assert seen == [1]
+    assert coa_rows == [0]
+    assert statuses == ["running"]
     assert env.counts()["project"] == 3
 
 
@@ -310,21 +495,21 @@ BETA = "oscar:project:2"
 DOCUMENT = "oscar:contractdocument:1"
 
 
-# SC-2, E02-REQ-12 to -15, AD-27: unchanged rerun, edit and delete, then restore
+# SC-2, E02-REQ-12 to -15, -23, AD-27: unchanged rerun, edit and delete, then restore
 def test_oscar_edits_deletes_and_restores_reach_the_next_refresh(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    code, output = _run()
+    code, output, created_run = _run()
     assert code == 0, output
     first = env.by_key()
 
-    code, output = _run()
+    code, output, unchanged_run = _run()
     assert code == 0, output
     assert env.by_key() == first
 
     env.oscar.execute(EDIT_BETA + DELETE_DOCUMENT)
     monkeypatch.setenv("COA_MAX_DELETE_RATIO", "1")
-    code, output = _run()
+    code, output, edited_run = _run()
     assert code == 0, output
     second = env.by_key()
     assert second[BETA].name == "Projet Beta modifié"
@@ -338,7 +523,7 @@ def test_oscar_edits_deletes_and_restores_reach_the_next_refresh(
 
     env.oscar.execute(INSERT_DOCUMENT)
     monkeypatch.delenv("COA_MAX_DELETE_RATIO")
-    code, output = _run()
+    code, output, restored_run = _run()
     assert code == 0, output
     third = env.by_key()
     assert third[DOCUMENT].deleted_at is None
@@ -348,17 +533,30 @@ def test_oscar_edits_deletes_and_restores_reach_the_next_refresh(
         if key != DOCUMENT:
             assert third[key] == row
 
+    # SC-2: one succeeded run row per refresh, counting the target rows written
+    runs = env.runs()
+    assert [r.id for r in runs] == [created_run, unchanged_run, edited_run, restored_run]
+    assert all(r.status == "succeeded" and r.error is None for r in runs)
+    for run in runs:
+        assert set(run.counts) == {t.name for t in TARGET_TABLES}
+        _assert_totals(run)
+    assert _counts_of(runs[0]) == {table: {"created": n} for table, n in env.counts().items()}
+    assert _counts_of(runs[1]) == {}
+    assert _counts_of(runs[2]) == {"project": {"updated": 1}, "file_version": {"deleted": 1}}
+    assert _counts_of(runs[3]) == {"file_version": {"restored": 1}}
 
-# E02-REQ-17, AD-27: the delete guard at its default ratio fails the run without writing
+
+# E02-REQ-17, AD-27, AD-24: the delete guard at its default ratio fails the run without writing
 def test_delete_guard_exits_1_and_writes_nothing(env: Env) -> None:
-    code, output = _run()
+    code, output, _ = _run()
     assert code == 0, output
     before = env.by_key()
 
     env.oscar.execute(EDIT_BETA + DELETE_DOCUMENT)
-    code, output = _run()
+    code, output, run_id = _run()
     assert code == 1, output
     assert "DeleteGuardError" in output
     assert "file_version" in output
     assert "max_delete_ratio" in output
     assert env.by_key() == before
+    _assert_failed_before_writing(env.run(run_id), "DeleteGuardError")
