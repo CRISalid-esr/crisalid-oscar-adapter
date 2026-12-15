@@ -118,7 +118,7 @@ def test_upgrade_head_creates_the_seven_tables(owner: Engine) -> None:
     assert _coa_tables(owner) == {"coa_meta", *TABLE_NAMES}
     with owner.connect() as conn:
         head = conn.execute(text("select version_num from coa_internal.alembic_version"))
-        assert head.scalar_one() == "0003"
+        assert head.scalar_one() == "0004"
 
 
 # E01-REQ-10: version at head

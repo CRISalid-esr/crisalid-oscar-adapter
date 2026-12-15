@@ -1,7 +1,8 @@
 """SQLAlchemy Core tables of the target model, on one `MetaData`.
 
 Migration `0003` creates the same tables from inline definitions; the autogenerate and
-`CHECK`-literal tests keep the two in step.
+`CHECK`-literal tests keep the two in step. Table `run` lives in `coa_internal`, outside the
+contract; migration `0004` creates it.
 """
 
 from enum import StrEnum
@@ -28,7 +29,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.schema import SchemaItem
 
 from coa.target.vocab import (
@@ -220,3 +221,32 @@ TARGET_TABLES: tuple[Table, ...] = (
     file_version,
 )
 """The seven target tables, in dependency order."""
+
+RUN_STATUSES: tuple[str, ...] = ("running", "succeeded", "failed", "skipped", "abandoned")
+"""Values of `run.status` (AD-24)."""
+
+run = Table(
+    "run",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("command", Text, nullable=False),
+    Column("institution", Text),
+    Column("source_system", Text),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("ended_at", DateTime(timezone=True)),
+    Column("status", Text, nullable=False),
+    Column("created", Integer),
+    Column("updated", Integer),
+    Column("deleted", Integer),
+    Column("restored", Integer),
+    Column("counts", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("error", Text),
+    CheckConstraint(
+        "status IN (" + ", ".join(f"'{status}'" for status in RUN_STATUSES) + ")",
+        name="run_status_check",
+    ),
+    Index("ix_run_command_started", "command", "started_at"),
+    schema=COA_INTERNAL,
+)
+"""One row per COA command run (AD-24); `id` is the `run_id` of the logs. Not in the contract:
+CDB has no access to `coa_internal` (AD-18)."""

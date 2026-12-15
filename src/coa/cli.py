@@ -1,22 +1,30 @@
 """The `coa` command line (AD-5).
 
-Exit codes: 0 success; 1 refresh failed (plugin error, invalid snapshot, delete guard,
-write error);
+Exit codes: 0 success, or skipped because another `coa refresh` holds the lock; 1 refresh
+failed (plugin error, invalid snapshot, delete guard, write error, target unreachable);
 2 configuration error (missing or invalid setting, unknown plugin).
+
+Every log line is one JSON object on stdout carrying the run's `run_id` (E02-REQ-24). A
+refresh holds an advisory lock on one dedicated connection (AD-25) and records itself in
+`coa_internal.run`, in short transactions of its own (AD-24).
 """
 
-from typing import Any
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, Final, Literal, NoReturn
+from uuid import UUID, uuid4
 
 import structlog
 import typer
 from pydantic import ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Connection, Engine, Executable, create_engine, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import NullPool
+from structlog.contextvars import bind_contextvars, clear_contextvars, merge_contextvars
 
 from coa.oscar import OscarSettings, oscar_session
-from coa.plugins import TargetSnapshot, UnknownPluginError, load_plugin
+from coa.plugins import PluginFactory, TargetSnapshot, UnknownPluginError, load_plugin
 from coa.sync import (
     DeleteGuardError,
     InvalidSnapshotError,
@@ -26,9 +34,14 @@ from coa.sync import (
     plan_refresh,
 )
 from coa.target.settings import TargetConnectionSettings
+from coa.target.tables import run as run_table
 
 EXIT_FAILED = 1
 EXIT_CONFIGURATION = 2
+
+REFRESH_COMMAND: Final = "refresh"
+REFRESH_LOCK_KEY: Final = 7165052435824993906
+"""Advisory lock key of `coa refresh`: `b"coa:refr"` as a big-endian integer (AD-25)."""
 
 app = typer.Typer(name="coa", help="crisalid-oscar-adapter commands.", add_completion=False)
 
@@ -79,9 +92,116 @@ def _counts(counts: RefreshCounts) -> dict[str, dict[str, int]]:
     }
 
 
+def _configure_logging() -> None:
+    """JSON lines on stdout, carrying the context variables (`run_id`)."""
+    structlog.configure(
+        processors=[
+            merge_contextvars,
+            structlog.processors.add_log_level,
+            structlog.processors.TimeStamper(fmt="iso", utc=True),
+            structlog.processors.JSONRenderer(),
+        ],
+        # Resolves sys.stdout when each logger is created, so a test runner captures it.
+        logger_factory=structlog.PrintLoggerFactory(),
+        cache_logger_on_first_use=False,
+    )
+
+
+def _message(error: BaseException) -> str:
+    if isinstance(error, SQLAlchemyError):
+        return str(getattr(error, "orig", None) or error)
+    return str(error)
+
+
+def _error_text(error: BaseException) -> str:
+    """The run row's `error`: exception class and message only."""
+    return f"{type(error).__name__}: {_message(error)}"
+
+
+def _database_error(log: Any, error: SQLAlchemyError, applied: RefreshCounts) -> NoReturn:
+    log.error(
+        "database error",
+        error_class=type(error).__name__,
+        message=_message(error),
+        applied=_counts(applied),
+    )
+    raise typer.Exit(EXIT_FAILED) from None
+
+
+type _Status = Literal["succeeded", "failed"]
+
+
+@dataclass(frozen=True)
+class _RunRow:
+    """Writes of one run row, each in its own short transaction on a fresh connection.
+
+    IF a write fails, THEN it logs `database error` and exits 1.
+    """
+
+    engine: Engine
+    id: UUID
+    institution: str
+    source_system: str
+    log: Any
+
+    def _write(self, statements: Sequence[Executable]) -> None:
+        try:
+            with self.engine.begin() as conn:
+                for statement in statements:
+                    conn.execute(statement)
+        except SQLAlchemyError as error:
+            _database_error(self.log, error, {})
+
+    def _insert(self, status: str, **values: Any) -> Executable:
+        return run_table.insert().values(
+            id=self.id,
+            command=REFRESH_COMMAND,
+            institution=self.institution,
+            source_system=self.source_system,
+            started_at=func.now(),
+            status=status,
+            **values,
+        )
+
+    def skip(self) -> None:
+        self._write([self._insert("skipped", ended_at=func.now())])
+
+    def start(self) -> None:
+        """Mark older running refresh rows abandoned, then insert this run as running."""
+        abandon = (
+            run_table.update()
+            .where(run_table.c.command == REFRESH_COMMAND, run_table.c.status == "running")
+            .values(status="abandoned")
+        )
+        self._write([abandon, self._insert("running")])
+
+    def finish(
+        self, status: _Status, applied: RefreshCounts, error: BaseException | None = None
+    ) -> None:
+        """Set the outcome. Totals and `counts` stay null and `{}` when nothing was applied."""
+        values: dict[str, Any] = {
+            "status": status,
+            "ended_at": func.now(),
+            "error": None if error is None else _error_text(error),
+        }
+        if applied:
+            values |= {
+                "counts": _counts(applied),
+                "created": sum(c.created for c in applied.values()),
+                "updated": sum(c.updated for c in applied.values()),
+                "deleted": sum(c.deleted for c in applied.values()),
+                "restored": sum(c.restored for c in applied.values()),
+            }
+        self._write([run_table.update().where(run_table.c.id == self.id).values(**values)])
+
+
 @app.command()
 def refresh() -> None:
     """Read the institution's Oscar scope and write it to the target tables."""
+    run_id = uuid4()
+    _configure_logging()
+    clear_contextvars()
+    bind_contextvars(run_id=str(run_id))
     log = structlog.get_logger("coa.refresh")
 
     problems: list[str] = []
@@ -109,7 +229,62 @@ def refresh() -> None:
         log.error("plugin load failed", error_class=type(error).__name__, message=str(error))
         raise typer.Exit(EXIT_FAILED) from None
 
-    # No connection to the intermediate database exists before transform returns.
+    try:
+        engine = create_engine(target_settings.target_database_url, poolclass=NullPool)
+    except SQLAlchemyError as error:
+        _database_error(log, error, {})
+    row = _RunRow(engine, run_id, institution, sync_settings.source_system, log)
+    try:
+        try:
+            lock = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+        except SQLAlchemyError as error:
+            log.error(
+                "target unreachable", error_class=type(error).__name__, message=_message(error)
+            )
+            raise typer.Exit(EXIT_FAILED) from None
+        try:
+            if not _try_lock(lock, log):
+                row.skip()
+                log.info("refresh skipped", reason="another coa refresh holds the lock")
+                return
+            try:
+                row.start()
+                _refresh_locked(factory, oscar_settings, sync_settings, engine, row, log)
+            finally:
+                _unlock(lock, log)
+        finally:
+            lock.close()
+    finally:
+        engine.dispose()
+
+
+def _try_lock(lock: Connection, log: Any) -> bool:
+    try:
+        return bool(lock.scalar(select(func.pg_try_advisory_lock(REFRESH_LOCK_KEY))))
+    except SQLAlchemyError as error:
+        _database_error(log, error, {})
+
+
+def _unlock(lock: Connection, log: Any) -> None:
+    """Release the lock; closing the connection releases it too, so a failure only warns."""
+    try:
+        lock.scalar(select(func.pg_advisory_unlock(REFRESH_LOCK_KEY)))
+    except SQLAlchemyError as error:
+        log.warning(
+            "lock release failed", error_class=type(error).__name__, message=_message(error)
+        )
+
+
+def _refresh_locked(
+    factory: PluginFactory,
+    oscar_settings: OscarSettings,
+    sync_settings: SyncSettings,
+    engine: Engine,
+    row: _RunRow,
+    log: Any,
+) -> None:
+    """Transform, plan and apply while holding the lock; record the outcome on `row`."""
+    # No schema coa write happens before transform returns (E02-REQ-08).
     try:
         plugin = factory()
         with oscar_session(oscar_settings) as session:
@@ -118,6 +293,7 @@ def refresh() -> None:
             raise TypeError(f"transform returned {type(snapshot).__name__}, not TargetSnapshot")
     except Exception as error:
         log.error("transform failed", error_class=type(error).__name__, message=str(error))
+        row.finish("failed", {}, error)
         raise typer.Exit(EXIT_FAILED) from None
 
     applied: RefreshCounts = {}
@@ -126,9 +302,7 @@ def refresh() -> None:
         applied.update(counts)
         log.info("transaction committed", applied=_counts(counts))
 
-    engine: Engine | None = None
     try:
-        engine = create_engine(target_settings.target_database_url, poolclass=NullPool)
         with engine.connect() as conn:
             plan = plan_refresh(
                 snapshot, conn, sync_settings.source_system, sync_settings.max_delete_ratio
@@ -137,6 +311,7 @@ def refresh() -> None:
         counts = apply_plan(plan, engine, on_progress)
     except InvalidSnapshotError as error:
         log.error("invalid snapshot", error_class=type(error).__name__, message=str(error))
+        row.finish("failed", applied, error)
         raise typer.Exit(EXIT_FAILED) from None
     except DeleteGuardError as error:
         log.error(
@@ -146,17 +321,26 @@ def refresh() -> None:
             ratios=error.ratios,
             max_delete_ratio=sync_settings.max_delete_ratio,
         )
+        row.finish("failed", applied, error)
         raise typer.Exit(EXIT_FAILED) from None
     except SQLAlchemyError as error:
         log.error(
             "database error",
             error_class=type(error).__name__,
-            message=str(getattr(error, "orig", None) or error),
+            message=_message(error),
             applied=_counts(applied),
         )
+        row.finish("failed", applied, error)
         raise typer.Exit(EXIT_FAILED) from None
-    finally:
-        if engine is not None:
-            engine.dispose()
+    except Exception as error:
+        log.error(
+            "refresh failed",
+            error_class=type(error).__name__,
+            message=str(error),
+            applied=_counts(applied),
+        )
+        row.finish("failed", applied, error)
+        raise typer.Exit(EXIT_FAILED) from None
 
+    row.finish("succeeded", counts)
     log.info("refresh succeeded", applied=_counts(counts))
