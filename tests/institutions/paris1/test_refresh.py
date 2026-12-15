@@ -119,12 +119,12 @@ def test_paris1_refresh_end_to_end_and_idempotent(env: Env) -> None:
     code, output, first_run, events = _run()
     assert code == 0, output
     assert env.counts() == {
-        "organisation": 0,
-        "person": 0,
-        "project": 3,
+        "organisation": 5,
+        "person": 2,
+        "project": 4,
         "funding": 6,
-        "participation": 0,
-        "organisation_role": 0,
+        "participation": 4,
+        "organisation_role": 2,
         "file_version": 2,
     }
     for row in env.rows("funding"):
@@ -136,6 +136,11 @@ def test_paris1_refresh_end_to_end_and_idempotent(env: Env) -> None:
     first = env.by_key()
     assert first["oscar:project:1"].status == "ongoing"
     assert first["oscar:activity:2"].amount == Decimal("1234.56")
+    assert first["oscar:workpackage:1"].parent_key == "oscar:project:1"
+    assert first["oscar:workpackageperson:1"].planned_hours == Decimal("120.00")
+    assert first["oscar:organization:20"].parent_key is None
+    (cycle,) = [e for e in events if e["event"] == "organisation parent cycle broken"]
+    assert (cycle["source_key"], cycle["level"]) == ("oscar:organization:20", "warning")
 
     code, output, second_run, _ = _run()
     assert code == 0, output
@@ -145,8 +150,12 @@ def test_paris1_refresh_end_to_end_and_idempotent(env: Env) -> None:
     assert [r.id for r in runs] == [first_run, second_run]
     assert all(r.status == "succeeded" and r.institution == "paris1" for r in runs)
     assert _counts_of(runs[0]) == {
-        "project": {"created": 3},
+        "organisation": {"created": 5},
+        "person": {"created": 2},
+        "project": {"created": 4},
         "funding": {"created": 6},
+        "participation": {"created": 4},
+        "organisation_role": {"created": 2},
         "file_version": {"created": 2},
     }
     assert _counts_of(runs[1]) == {}

@@ -1,7 +1,7 @@
 """Institution plugin `paris1`: Université Paris 1 Panthéon-Sorbonne (AD-28).
 
 Maps the activities of Paris 1's Oscar under the root activity type
-(`COA_PARIS1_ROOT_ACTIVITY_TYPE`) to projects, fundings and file versions.
+(`COA_PARIS1_ROOT_ACTIVITY_TYPE`) to every target table.
 """
 
 from coa.plugins import InstitutionPlugin

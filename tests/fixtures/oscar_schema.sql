@@ -103,6 +103,9 @@ CREATE TABLE organization (
     url varchar(255),
     rnsr varchar(255),
     siret varchar(255),
+    tvaintra varchar(255),
+    duns varchar(255),
+    ldapsupanncodeentite varchar(255),
     parent_id integer REFERENCES organization (id),
     typeobj_id integer REFERENCES organizationtype (id)
 );

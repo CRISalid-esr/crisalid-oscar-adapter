@@ -250,7 +250,7 @@ The Oscar database is whatever PostgreSQL version the institution runs. COA only
 
 **Operational envelope:**
 
-- **Refresh interval:** set by the institution (SC-2). The shortest supported interval is twice the measured duration of a full Paris 1 refresh. E03 measures it.
+- **Refresh interval:** set by the institution (SC-2). The shortest supported interval is 30 seconds: twice the 14.4-second first full Paris 1 refresh, measured against a local copy of Paris 1's Oscar (2026-12-15).
 - **Backups:** the intermediate database can be rebuilt from Oscar with one full refresh, apart from extraction columns and the extraction work state. Institutions back up the intermediate database, because rebuilding extracted values costs LLM calls.
 - **Cost:** the only metered dependency is ILaaS, which `COA_EXTRACT_MAX_FILES_PER_RUN` caps.
 - **Pre-ship gates:**
@@ -313,4 +313,3 @@ The project description's extraction columns sit on PROJECT. A project reaches i
 ## Open questions
 
 - ILaaS quotas or spending limits that bound `COA_EXTRACT_MAX_FILES_PER_RUN`. The institution running ILaaS can answer; E04 needs it.
-- Paris 1 refresh duration, which sets the shortest refresh interval. E03 measures it on the first full Paris 1 refresh. The data volume is answered in order of magnitude in the [E02 tech design](../initiative-crisalid-oscar-adapter/tickets/epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh.md).

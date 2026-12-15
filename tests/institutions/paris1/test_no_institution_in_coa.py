@@ -4,7 +4,13 @@ import re
 from pathlib import Path
 
 import pytest
-from coa_paris1.mapping import CURRENCIES, DEFAULT_ROOT_ACTIVITY_TYPE, STATUSES
+from coa_paris1.mapping import (
+    CURRENCIES,
+    DEFAULT_ROOT_ACTIVITY_TYPE,
+    ORGANISATION_ROLES,
+    PERSON_ROLES,
+    STATUSES,
+)
 
 COA_SRC = Path(__file__).resolve().parents[3] / "src" / "coa"
 
@@ -19,6 +25,8 @@ WORDS = sorted(
         DEFAULT_ROOT_ACTIVITY_TYPE,
         *(status.label for status in STATUSES.values()),
         *CURRENCIES,
+        *PERSON_ROLES,
+        *ORGANISATION_ROLES,
         *EXCLUDED_LABELS,
     }
 )

@@ -1,4 +1,4 @@
-"""`Paris1Plugin.transform` on synthetic Paris 1 rows (E03-REQ-02 to -11, -20 to -22).
+"""`Paris1Plugin.transform` on synthetic Paris 1 rows (E03-REQ-02 to -22).
 
 Rows are synthetic (INV-4). The expected status table is written out here from the Paris 1
 mapping companion, independently of `coa_paris1.mapping`.
@@ -19,7 +19,12 @@ from structlog.testing import capture_logs
 from coa.oscar import oscar_session
 from coa.plugins import TargetSnapshot
 from coa.target.records import Identifier, Subject
-from coa.target.vocab import FundingIdentifierType, SubjectScheme
+from coa.target.vocab import (
+    FundingIdentifierType,
+    OrganisationIdentifierType,
+    PersonIdentifierType,
+    SubjectScheme,
+)
 from tests.conftest import OscarDatabase
 
 ROWS_SQL = Path(__file__).with_name("paris1_rows.sql")
@@ -69,13 +74,11 @@ def _events(logs: list[Any], event: str) -> list[dict[str, Any]]:
 def test_scope_takes_root_subtree_mapped_statuses_with_a_project(oscar: OscarDatabase) -> None:
     snapshot, logs = _transform(oscar)
     assert [f.source_key for f in snapshot.fundings] == [f"oscar:activity:{i}" for i in range(1, 7)]
-    assert [p.source_key for p in snapshot.projects] == [
+    assert [p.source_key for p in snapshot.projects if p.kind == "project"] == [
         "oscar:project:1",
         "oscar:project:2",
         "oscar:project:3",
     ]
-    assert snapshot.persons == () and snapshot.organisations == ()
-    assert snapshot.participations == () and snapshot.organisation_roles == ()
     # Status 0 twice in the subtree (not activity 12, of another type) and one null status;
     # nothing for the excluded 102, nothing for the other type, no project or no type.
     assert _events(logs, "activities out of scope") == [
@@ -264,9 +267,17 @@ def test_records_sorted_by_source_key(oscar: OscarDatabase) -> None:
         "(10, 15, 'documents/epsilon.pdf', 'local', 1)"
     )
     snapshot, _ = _transform(oscar)
-    for records in (snapshot.projects, snapshot.fundings, snapshot.file_versions):
+    for records in (
+        snapshot.organisations,
+        snapshot.persons,
+        snapshot.projects,
+        snapshot.fundings,
+        snapshot.participations,
+        snapshot.organisation_roles,
+        snapshot.file_versions,
+    ):
         keys = [r.source_key for r in records]
-        assert keys == sorted(keys)
+        assert keys and keys == sorted(keys)
     assert [f.source_key for f in snapshot.fundings][:3] == [
         "oscar:activity:1",
         "oscar:activity:15",
@@ -288,7 +299,216 @@ def test_logs_carry_no_activity_content(oscar: OscarDatabase) -> None:
     _, logs = _transform(oscar)
     assert logs
     for entry in logs:
-        assert set(entry) <= {"event", "log_level", "status", "label", "count"}
+        assert set(entry) <= {"event", "log_level", "status", "label", "count", "source_key"}
+
+
+# E03-REQ-12, AD-37: work packages
+def test_work_packages(oscar: OscarDatabase) -> None:
+    snapshot, _ = _transform(oscar)
+    packages = [p for p in snapshot.projects if p.kind == "work_package"]
+    assert [p.source_key for p in packages] == ["oscar:workpackage:1"]
+    (wp,) = packages
+    assert (wp.parent_key, wp.code, wp.name) == ("oscar:project:1", "WP1", "Collecte")
+    assert wp.description == "Lot synthétique."
+    assert (wp.start_date, wp.end_date) == (date(2021, 6, 1), date(2023, 5, 31))
+    assert (wp.status, wp.subjects) == (None, ())
+
+
+# E03-REQ-13, -14, AD-30, AD-31: merged participations
+def test_merged_participations(oscar: OscarDatabase) -> None:
+    snapshot, _ = _transform(oscar)
+    merged = [p for p in snapshot.participations if p.source_key.startswith("oscar:participation:")]
+    assert [p.source_key for p in merged] == [
+        "oscar:participation:1:1:principal_investigator",
+        "oscar:participation:1:1:project_manager",
+        "oscar:participation:1:2:project_member",
+    ]
+    pi, manager, member = merged
+    # Activities 1 and 2 and the project link merge; the project link gives both bounds.
+    assert (pi.project_key, pi.person_key, pi.role) == (
+        "oscar:project:1",
+        "oscar:person:1",
+        "principal_investigator",
+    )
+    assert pi.funding_key is None and pi.planned_hours is None
+    assert pi.source_role_label == "Responsable scientifique"
+    assert (pi.start_date, pi.end_date) == (date(2019, 9, 1), date(2026, 6, 30))
+    # 00:30 Paris time is still 1 June, not 31 May in UTC; a null end stays open.
+    assert (manager.start_date, manager.end_date) == (date(2021, 6, 1), None)
+    assert manager.source_role_label == "Manager de projet"
+    assert (member.person_key, member.start_date, member.end_date) == (
+        "oscar:person:2",
+        None,
+        None,
+    )
+    assert member.source_role_label == "Membre de l'équipe scientifique du projet"
+
+
+def test_merge_takes_earliest_start_and_latest_end(oscar: OscarDatabase) -> None:
+    oscar.execute(
+        "INSERT INTO activityperson (id, status, datestart, dateend, person_id, activity_id, "
+        "roleobj_id) VALUES (100, 1, '2026-01-01 12:00:00', '2027-01-01 12:00:00', 2, 1, 2);"
+        "INSERT INTO projectmember (id, status, datestart, dateend, person_id, project_id, "
+        "roleobj_id) VALUES (100, 1, '2024-01-01 12:00:00', '2025-01-01 12:00:00', 2, 1, 2)"
+    )
+    snapshot, _ = _transform(oscar)
+    participations = _by_key(snapshot.participations)
+    member = participations["oscar:participation:1:2:project_member"]
+    # Activity link 4 has no dates: the merged participation stays open on both sides.
+    assert (member.start_date, member.end_date) == (None, None)
+    oscar.execute(
+        "UPDATE activityperson SET datestart = '2025-03-01', dateend = '2025-04-01' WHERE id = 4"
+    )
+    snapshot, _ = _transform(oscar)
+    member = _by_key(snapshot.participations)["oscar:participation:1:2:project_member"]
+    assert (member.start_date, member.end_date) == (date(2024, 1, 1), date(2027, 1, 1))
+
+
+# E03-REQ-15, AD-31: work package participations
+def test_work_package_participations(oscar: OscarDatabase) -> None:
+    # A project-level mapped role does not give Carl a role on the work package's activity.
+    oscar.execute(
+        "INSERT INTO projectmember (id, status, person_id, project_id, roleobj_id) "
+        "VALUES (100, 1, 3, 1, 2)"
+    )
+    snapshot, _ = _transform(oscar)
+    packages = [
+        p for p in snapshot.participations if p.source_key.startswith("oscar:workpackageperson:")
+    ]
+    assert [p.source_key for p in packages] == ["oscar:workpackageperson:1"]
+    (ada,) = packages
+    assert (ada.project_key, ada.person_key) == ("oscar:workpackage:1", "oscar:person:1")
+    # Ada is PI and manager on activity 2: PI comes first.
+    assert (ada.role, ada.source_role_label) == (
+        "principal_investigator",
+        "Responsable scientifique",
+    )
+    assert ada.funding_key == "oscar:activity:2"
+    assert ada.planned_hours == Decimal("120.00")
+    assert (ada.start_date, ada.end_date) == (None, None)
+
+
+def test_work_package_role_priority(oscar: OscarDatabase) -> None:
+    oscar.execute(
+        "INSERT INTO activityperson (id, status, person_id, activity_id, roleobj_id) "
+        "VALUES (100, 1, 2, 2, 3);"
+        "INSERT INTO workpackageperson (id, status, workpackage_id, person_id, duration) "
+        "VALUES (100, 1, 1, 2, 7)"
+    )
+    snapshot, _ = _transform(oscar)
+    blaise = _by_key(snapshot.participations)["oscar:workpackageperson:100"]
+    # Blaise is member and manager on activity 2: manager comes before member.
+    assert (blaise.role, blaise.source_role_label) == ("project_manager", "Manager de projet")
+    assert blaise.planned_hours == Decimal("7.00")
+
+
+# E03-REQ-16, AD-32: persons
+def test_persons_are_those_participations_reference(oscar: OscarDatabase) -> None:
+    snapshot, _ = _transform(oscar)
+    assert [p.source_key for p in snapshot.persons] == ["oscar:person:1", "oscar:person:2"]
+    ada, blaise = snapshot.persons
+    assert (ada.given_name, ada.family_name) == ("Ada", "Lovelace")
+    assert ada.identifiers == (Identifier(type=PersonIdentifierType.LOCAL, value="alovelace"),)
+    assert (blaise.given_name, blaise.family_name, blaise.identifiers) == ("Blaise", "Pascal", ())
+
+
+# E03-REQ-17, -18: organisation roles
+def test_organisation_roles(oscar: OscarDatabase) -> None:
+    snapshot, _ = _transform(oscar)
+    assert [r.source_key for r in snapshot.organisation_roles] == [
+        "oscar:activityorganization:1",
+        "oscar:activityorganization:2",
+    ]
+    managing, funder = snapshot.organisation_roles
+    assert (managing.role, managing.source_role_label) == (
+        "managing_institution",
+        "Composante de gestion",
+    )
+    assert (managing.project_key, managing.funding_key) == ("oscar:project:1", "oscar:activity:2")
+    assert managing.organisation_key == "oscar:organization:12"
+    assert (managing.start_date, managing.end_date) == (date(2021, 6, 1), None)
+    # A null status stays.
+    assert (funder.role, funder.source_role_label) == ("funder", "Financeur")
+    assert funder.organisation_key == "oscar:organization:20"
+    assert (funder.start_date, funder.end_date) == (date(2021, 5, 1), date(2025, 5, 31))
+
+
+# E03-REQ-19, AD-32: organisations
+def test_organisations_closure_parents_and_identifiers(oscar: OscarDatabase) -> None:
+    snapshot, logs = _transform(oscar)
+    organisations = _by_key(snapshot.organisations)
+    # Lab 12 brings its parent 11 and grandparent 10; 20 brings 21; 30, 31, 32 stay out.
+    assert list(organisations) == [
+        "oscar:organization:10",
+        "oscar:organization:11",
+        "oscar:organization:12",
+        "oscar:organization:20",
+        "oscar:organization:21",
+    ]
+    assert organisations["oscar:organization:12"].parent_key == "oscar:organization:11"
+    assert organisations["oscar:organization:11"].parent_key == "oscar:organization:10"
+    assert organisations["oscar:organization:10"].parent_key is None
+    # 20 and 21 parent each other: the lower id loses its parent.
+    assert organisations["oscar:organization:20"].parent_key is None
+    assert organisations["oscar:organization:21"].parent_key == "oscar:organization:20"
+    assert _events(logs, "organisation parent cycle broken") == [
+        {"source_key": "oscar:organization:20", "log_level": "warning"}
+    ]
+
+    university = organisations["oscar:organization:11"]
+    assert (university.name, university.short_name) == ("Université synthétique", "US")
+    assert (university.type_label, university.country_code) == ("Université", "FR")
+    assert (university.city, university.url) == ("Paris", "https://univ.example.org")
+    assert university.identifiers == tuple(
+        Identifier(type=OrganisationIdentifierType(kind), value=value)
+        for kind, value in [
+            ("siret", "12345678900011"),
+            ("nns", "200000000X"),
+            ("uai", "0750000A"),
+            ("vat", "FR00123456789"),
+            ("duns", "123456789"),
+            ("local", "UNIV"),
+        ]
+    )
+    lab = organisations["oscar:organization:12"]
+    assert (lab.name, lab.short_name, lab.type_label, lab.country_code) == (
+        "LABO",
+        "LABO",
+        None,
+        None,
+    )
+    assert lab.identifiers == (Identifier(type=OrganisationIdentifierType.LOCAL, value="U01"),)
+    assert organisations["oscar:organization:20"].country_code == "DE"
+
+
+def test_self_parent_is_a_cycle(oscar: OscarDatabase) -> None:
+    oscar.execute("UPDATE organization SET parent_id = 10 WHERE id = 10")
+    snapshot, logs = _transform(oscar)
+    assert _by_key(snapshot.organisations)["oscar:organization:10"].parent_key is None
+    assert [e["source_key"] for e in _events(logs, "organisation parent cycle broken")] == [
+        "oscar:organization:10",
+        "oscar:organization:20",
+    ]
+
+
+# AD-37: dirty link rows leave scope; references all resolve (AD-21)
+def test_dirty_links_leave_scope_and_references_resolve(oscar: OscarDatabase) -> None:
+    snapshot, _ = _transform(oscar)
+    persons = {p.source_key for p in snapshot.persons}
+    organisations = {o.source_key for o in snapshot.organisations}
+    projects = {p.source_key for p in snapshot.projects}
+    fundings = {f.source_key for f in snapshot.fundings}
+    assert "oscar:person:4" not in persons and "oscar:person:3" not in persons
+    for part in snapshot.participations:
+        assert part.person_key in persons and part.project_key in projects
+        assert part.funding_key is None or part.funding_key in fundings
+    for r in snapshot.organisation_roles:
+        assert r.organisation_key in organisations and r.project_key in projects
+        assert r.funding_key in fundings
+    for o in snapshot.organisations:
+        assert o.parent_key is None or o.parent_key in organisations
+    for p in snapshot.projects:
+        assert p.parent_key is None or p.parent_key in projects
 
 
 # AD-29, AD-35: the only setting

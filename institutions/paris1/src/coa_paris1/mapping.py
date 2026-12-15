@@ -8,14 +8,24 @@ import re
 from dataclasses import dataclass
 from typing import Final
 
-from coa.target.vocab import FundingStatus, ProjectStatus
+from coa.target.vocab import (
+    FundingStatus,
+    OrganisationIdentifierType,
+    OrganisationRoleType,
+    ParticipationRole,
+    ProjectStatus,
+)
 
 __all__ = [
     "CURRENCIES",
     "DEFAULT_ROOT_ACTIVITY_TYPE",
     "EXCLUDED_STATUSES",
     "FUNDING_DATE_STATUSES",
+    "ORGANISATION_IDENTIFIERS",
+    "ORGANISATION_ROLES",
+    "PERSON_ROLES",
     "PROJECT_STATUS_ORDER",
+    "ROLE_PRIORITY",
     "STATUSES",
     "StatusMapping",
     "split_discipline",
@@ -77,6 +87,46 @@ CURRENCIES: Final[dict[str, str]] = {
     "Yens": "JPY",
 }
 """Oscar `currency.label` to ISO 4217 code (AD-33)."""
+
+PERSON_ROLES: Final[dict[str, ParticipationRole]] = {
+    "Responsable scientifique": ParticipationRole.PRINCIPAL_INVESTIGATOR,
+    "Membre de l'équipe scientifique du projet": ParticipationRole.PROJECT_MEMBER,
+    "Manager de projet": ParticipationRole.PROJECT_MANAGER,
+}
+"""Oscar `user_role.role_id` to participation role (E03-REQ-13); every other role is left out."""
+
+ROLE_PRIORITY: Final = (
+    ParticipationRole.PRINCIPAL_INVESTIGATOR,
+    ParticipationRole.PROJECT_MANAGER,
+    ParticipationRole.PROJECT_MEMBER,
+)
+"""A work package participation takes the first of these roles its person has on the
+activity (AD-31)."""
+
+ORGANISATION_ROLES: Final[dict[str, OrganisationRoleType]] = {
+    "Financeur": OrganisationRoleType.FUNDER,
+    "Co-financeur": OrganisationRoleType.CO_FUNDER,
+    "Coordinateur": OrganisationRoleType.COORDINATOR,
+    "Co-contractant ou partenaire": OrganisationRoleType.BENEFICIARY,
+    "Partenaire associé": OrganisationRoleType.ASSOCIATED_PARTNER,
+    "Tierce partie": OrganisationRoleType.AFFILIATED_ENTITY,
+    "Prestataire sous-traitant": OrganisationRoleType.SUBCONTRACTOR,
+    "Composante responsable": OrganisationRoleType.HOST_INSTITUTION,
+    "Composante de gestion": OrganisationRoleType.MANAGING_INSTITUTION,
+    "Tutelle gestionnaire": OrganisationRoleType.MANAGING_INSTITUTION,
+}
+"""Oscar `organizationrole.label` to organisation role (E03-REQ-17); every other role is left
+out."""
+
+ORGANISATION_IDENTIFIERS: Final[dict[str, OrganisationIdentifierType]] = {
+    "siret": OrganisationIdentifierType.SIRET,
+    "rnsr": OrganisationIdentifierType.NNS,
+    "code": OrganisationIdentifierType.UAI,
+    "tvaintra": OrganisationIdentifierType.VAT,
+    "duns": OrganisationIdentifierType.DUNS,
+    "ldapsupanncodeentite": OrganisationIdentifierType.LOCAL,
+}
+"""Oscar `organization` column to organisation identifier type (E03-REQ-19), in this order."""
 
 _DISCIPLINE = re.compile(r"([A-Z]{2}\d+(?:_\d+)?)(?:\s*-\s*(.*))?", re.DOTALL)
 

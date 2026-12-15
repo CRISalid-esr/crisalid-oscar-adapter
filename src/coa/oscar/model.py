@@ -165,6 +165,9 @@ class Organization(_Trackable, OscarBase):
     url: Mapped[str | None] = mapped_column(String(255))
     rnsr: Mapped[str | None] = mapped_column(String(255))
     siret: Mapped[str | None] = mapped_column(String(255))
+    tvaintra: Mapped[str | None] = mapped_column(String(255))
+    duns: Mapped[str | None] = mapped_column(String(255))
+    ldapsupanncodeentite: Mapped[str | None] = mapped_column(String(255))
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("organization.id"))
     typeobj_id: Mapped[int | None] = mapped_column(ForeignKey("organizationtype.id"))
 
