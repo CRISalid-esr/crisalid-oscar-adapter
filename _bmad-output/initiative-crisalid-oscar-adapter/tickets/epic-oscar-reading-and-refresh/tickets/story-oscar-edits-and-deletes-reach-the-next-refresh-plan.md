@@ -3,7 +3,7 @@ title: 'Oscar edits and deletes reach the next refresh'
 type: feature
 ticket: '2'
 created: '2026-12-15'
-status: built
+status: done
 baseline_revision: '493c29de76ce1d22d205a12754eb073f0f4f44ad'
 route: full
 route_source: auto

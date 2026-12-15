@@ -13,6 +13,7 @@ companions:
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh.md
 after: [epic-target-model]
 refined: true
+status: done
 risk: high
 ---
 
@@ -97,3 +98,4 @@ Bound by the initiative's INV-1, INV-2, INV-5, INV-6, INV-7, INV-8 and INV-10.
 - Decision (2026-12-15): Epic refined; requirements and tech design settle behaviour, no epic PRD. Sliced into three stories in one code lane, each after the previous: stub records reach the target tables (2.1), edits and deletes reach the next refresh (2.2), runs locked, counted and logged (2.3).
 - Decision (2026-12-15): Story 2.1 kept whole; splitting the Oscar read model, fixture schema and file access into their own story was declined, since that story would show no outcome end to end. E02-REQ-04 file access rides with 2.1 under the read-only Oscar theme (AD-7).
 - Decision (2026-12-15): Stories stay thin entries with `refine = true`, detailed at pickup, as in epic 1.
+- Decision (2026-12-15): Epic closed after a closure check: Done when, E02-REQ-01 to E02-REQ-26, invariants and AD-19 to AD-27 met by code and tests (241 passed), ruff and mypy clean. Retrospective skipped. Known test gaps accepted: the concurrent-run test holds the lock from a plain connection, creation after the first refresh is covered by classification tests only, and log content is not checked directly.
