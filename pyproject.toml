@@ -10,15 +10,24 @@ dependencies = [
     "pydantic~=2.14.4",
     "pydantic-settings~=2.16.4",
     "sqlalchemy~=2.1.10",
+    "structlog~=26.1.0",
+    "typer~=0.29.3",
 ]
+
+[project.scripts]
+coa = "coa.cli:app"
 
 [dependency-groups]
 dev = [
+    "coa-stub",
     "mypy~=2.4.1",
     "pytest~=9.2.0",
     "ruff~=0.17.6",
     "testcontainers[postgres]~=4.15.0",
 ]
+
+[tool.uv.sources]
+coa-stub = { path = "tests/plugins/stub", editable = true }
 
 [build-system]
 requires = ["uv_build>=0.13.8,<0.14"]
@@ -38,6 +47,9 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
+# The stub plugin package lives under tests/ but imports as top-level `coa_stub`.
+mypy_path = "src,.,tests/plugins/stub/src"
+explicit_package_bases = true
 
 [[tool.mypy.overrides]]
 module = ["testcontainers.*"]

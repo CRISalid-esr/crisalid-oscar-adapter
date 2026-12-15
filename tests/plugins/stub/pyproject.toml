@@ -1,0 +1,13 @@
+[project]
+name = "coa-stub"
+version = "0.1.0"
+description = "Test-only institution plugin: proves the coa plugin interface against the fixture Oscar schema"
+requires-python = ">=3.14"
+dependencies = []
+
+[project.entry-points."coa.institutions"]
+stub = "coa_stub:create_plugin"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14"]
+build-backend = "uv_build"
