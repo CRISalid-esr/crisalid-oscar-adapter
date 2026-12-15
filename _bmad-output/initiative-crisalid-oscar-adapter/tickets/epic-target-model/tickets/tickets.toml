@@ -30,3 +30,4 @@ after = [1]
 hitl = false
 risk = "high"
 refine = true
+notes = ["env.py sets include_schemas=True with no include_name filter; add one limiting reflection to coa and coa_internal before the autogenerate no-diff test (story 1 review)."]

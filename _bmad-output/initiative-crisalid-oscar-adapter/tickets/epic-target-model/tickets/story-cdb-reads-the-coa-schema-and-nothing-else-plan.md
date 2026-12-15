@@ -3,14 +3,14 @@ title: 'CDB reads the coa schema and nothing else'
 type: feature
 ticket: '1'
 created: '2026-12-15'
-status: in-progress
+status: built
 baseline_revision: '28b3b30ffa8b2a7729e75e25f85d34cfb67ce8c5'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md
@@ -93,6 +93,19 @@ Greenfield: the repo holds only `AGENTS.md`, `docs/`, `_bmad*/`, `.gitignore`. N
 ## Plan Change Log
 
 ## Review Triage Log
+
+**Pass 1 (quick lens):** high 0, medium 3, low 3, false 1, maybe-false 0.
+
+| # | Finding | Verdict | Route | Evidence / action |
+|---|---------|---------|-------|-------------------|
+| 1 | `0002` builds `coa_meta` from the live `tables.py` Table | medium | patch | `coa_meta.create(bind)` emits whatever `tables.py` holds at run time; story 1.2 extends `tables.py`, so `0002` would drift. Patched: inline `op.create_table` / `op.drop_table`. |
+| 2 | Round-trip test cannot catch a `0002` downgrade that revokes nothing | medium | patch | Downgrading to base also runs `DROP SCHEMA coa`, which removes the schema grants and its `pg_default_acl` rows; the assertions pass whatever `0002` does. Patched: new test downgrades to `0001` and checks USAGE and default ACL are gone. |
+| 3 | `include_schemas=True` without a name filter in `env.py` | medium | defer | Harmless in story 1 (no autogenerate); story 1.2's no-diff check would reflect `public` and stray tables. Noted on ticket 2. |
+| 4 | Dev compose and init SQL hold role passwords | false | reject | `change-me` placeholders for a local container are not secrets; INV-4 forbids institution data and secrets, which these are not. |
+| 5 | uv floor below spine's 0.13.13 | low | reject | The spine's figure is the version current when checked, not a feature floor; the build and tests run on uv 0.13.8, which README states truthfully. |
+| 6 | `env.py` creates `coa_internal` on every command | low | reject | Only `coa_internal`, never `coa`; harm needs a wrong URL, and the fix adds branching. |
+| 7 | `0002` downgrade revokes from the currently configured role | low | reject | Needs the role setting changed between upgrade and downgrade; a dropped role fails loudly, which is correct; fixing needs stored state. |
+| — | `script.py.mako` unused `sa` import (own check) | low | patch | A generated empty revision fails ruff F401. Patched: `# noqa: F401`. |
 
 ## Design Notes
 

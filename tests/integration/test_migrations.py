@@ -128,3 +128,24 @@ def test_upgrade_downgrade_upgrade_round_trip(target_db: TargetDatabase) -> None
     with cdb.connect() as conn:
         assert conn.execute(text("select count(*) from coa.coa_meta")).scalar_one() == 0
     cdb.dispose()
+
+
+# AD-18: downgrading 0002 alone revokes every CDB privilege it granted
+def test_downgrade_0002_revokes_cdb_privileges(target_db: TargetDatabase) -> None:
+    target_db.upgrade()
+    target_db.downgrade("0001")
+
+    assert "coa" in _schemas(target_db)
+    assert not _table_exists(target_db, "coa.coa_meta")
+    engine = target_db.owner_engine()
+    with engine.connect() as conn:
+        usage = conn.execute(
+            text("select has_schema_privilege(:r, 'coa', 'USAGE')"), {"r": CDB_ROLE}
+        ).scalar_one()
+        assert usage is False
+        default_acls = conn.execute(
+            text("select count(*) from pg_default_acl where defaclacl::text like :r"),
+            {"r": f"%{CDB_ROLE}=%"},
+        ).scalar_one()
+        assert default_acls == 0
+    engine.dispose()

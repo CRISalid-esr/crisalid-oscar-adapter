@@ -7,11 +7,12 @@ Create Date: 2026-12-15
 
 from collections.abc import Sequence
 
+import sqlalchemy as sa
 from alembic import context, op
 from sqlalchemy import text
 
 from coa.target.settings import TargetSettings
-from coa.target.tables import COA, coa_meta
+from coa.target.tables import COA
 
 revision: str = "0002"
 down_revision: str | None = "0001"
@@ -33,7 +34,14 @@ def _quoted_cdb_role() -> str:
 
 def upgrade() -> None:
     role = _quoted_cdb_role()
-    coa_meta.create(op.get_bind())
+    op.create_table(
+        "coa_meta",
+        sa.Column("id", sa.SmallInteger, primary_key=True, autoincrement=False),
+        sa.Column("model_version", sa.Text, nullable=False),
+        sa.Column("migrated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.CheckConstraint("id = 1", name="coa_meta_single_row"),
+        schema=COA,
+    )
     op.execute(f"GRANT USAGE ON SCHEMA {COA} TO {role}")
     op.execute(f"GRANT SELECT ON ALL TABLES IN SCHEMA {COA} TO {role}")
     op.execute(
@@ -50,4 +58,4 @@ def downgrade() -> None:
     )
     op.execute(f"REVOKE SELECT ON ALL TABLES IN SCHEMA {COA} FROM {role}")
     op.execute(f"REVOKE USAGE ON SCHEMA {COA} FROM {role}")
-    coa_meta.drop(op.get_bind())
+    op.drop_table("coa_meta", schema=COA)
