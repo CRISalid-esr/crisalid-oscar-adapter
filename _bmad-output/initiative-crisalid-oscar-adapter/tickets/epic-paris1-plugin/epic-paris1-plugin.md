@@ -15,7 +15,7 @@ companions:
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/paris1-mapping.md
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/arch-epic-paris1-plugin/arch-epic-paris1-plugin.md
 after: [epic-oscar-reading-and-refresh]
-refined: false
+refined: true
 risk: medium
 ---
 
@@ -33,9 +33,9 @@ Paris 1's in-scope projects reach the intermediate database and, through CDB, th
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| SC-1 | First institution's in-scope projects visible in the graph | No import path | Paris 1 in-scope projects visible in the graph through CDB | Not set (brief) | Not set (brief) | CDB import run against the Paris 1 intermediate database | Not sliced |
-| SC-2 | Configurable freshness | None | Creations, updates and deletions reach the intermediate database at the next refresh, at the interval the institution sets | Not set (brief) | Not set (brief) | Run table counts per `coa refresh` | Not sliced |
-| SC-3 | Nothing institution-specific in the common code | None | Stub second institution plugin runs in CI; review finds no institution convention in `coa` | Not set (brief) | Not set (brief) | CI job on every change | Not sliced |
+| SC-1 | First institution's in-scope projects visible in the graph | No import path | Paris 1 in-scope projects visible in the graph through CDB | Not set (brief) | Not set (brief) | CDB import run against the Paris 1 intermediate database | 3.2 |
+| SC-2 | Configurable freshness | None | Creations, updates and deletions reach the intermediate database at the next refresh, at the interval the institution sets | Not set (brief) | Not set (brief) | Run table counts per `coa refresh` | 3.2 |
+| SC-3 | Nothing institution-specific in the common code | None | Stub second institution plugin runs in CI; review finds no institution convention in `coa` | Not set (brief) | Not set (brief) | CI job on every change | 3.1 |
 
 ## Invariants
 
@@ -45,7 +45,7 @@ Bound by the initiative's INV-1, INV-4, INV-5, INV-6 and INV-8.
 
 - **E03-REQ-01 — Plugin package:** `coa_paris1` shall install from `institutions/paris1/` as its own package and register as `paris1` in the `coa.institutions` entry-point group (AD-2, INV-6).
 - **E03-REQ-02 — Activity type scope:** `coa_paris1` shall take only activities whose type is "subvention" or a descendant of it in the `activitytype` tree (wiki).
-- **E03-REQ-03 — Status scope:** `coa_paris1` shall take only activities whose status is one of the 14 statuses of the companion's status table, which leaves out 102, 104, 105, 107, 220 and 404 (wiki, tech design AD-29).
+- **E03-REQ-03 — Status scope:** `coa_paris1` shall take only activities whose status is one of the 14 statuses of the companion's status table (wiki, tech design AD-29).
 - **E03-REQ-04 — No project:** `coa_paris1` shall leave out activities that belong to no Oscar project (wiki).
 - **E03-REQ-05 — Projects:** `coa_paris1` shall return one project record per Oscar project with an in-scope activity, its name from `label` and its acronym when not empty (wiki).
 - **E03-REQ-06 — Project status:** `coa_paris1` shall give a project the highest status its in-scope activities map to, in the order the companion sets (wiki).
@@ -70,8 +70,8 @@ Bound by the initiative's INV-1, INV-4, INV-5, INV-6 and INV-8.
 
 ## Done when
 
-- `coa refresh` with `coa_paris1` against Paris 1's Oscar fills the target tables with its in-scope projects, persons, organisations, funding and file versions (SC-1).
-- A scheduled refresh on the Paris 1 Oscar VM picks up a creation, an update and a hard delete made in Oscar (SC-2).
+- `coa refresh` with `coa_paris1` against a local copy of Paris 1's Oscar fills the target tables with its in-scope projects, persons, organisations, funding and file versions (SC-1).
+- Against a local copy of Paris 1's Oscar, a later refresh picks up a creation, an update and a hard delete made in Oscar (SC-2).
 - The run row of the first full Paris 1 refresh gives its duration, and the spine records twice that duration as the shortest refresh interval.
 - CI runs `coa_paris1` and the stub plugin green, and a review finds no Paris 1 convention in `coa` (SC-3, INV-5).
 - No Paris 1 data sits in the repository; tests use synthetic fixtures (INV-4).
@@ -108,3 +108,7 @@ Bound by the initiative's INV-1, INV-4, INV-5, INV-6 and INV-8.
 - Decision (2026-12-15): "Composante de gestion" (80 Paris 1 activity links) and "Tutelle gestionnaire" (unused) both map to `managing_institution`.
 - Decision (2026-12-15): The only funding identifier is `activity.oscarnum`. The `activity.numbers` keys, `codeeotp` and `centaurenumconvention` are left out.
 - Decision (2026-12-15): Organisation roles linked to a project rather than an activity (9 Paris 1 links) are left out.
+- Decision (2026-12-15): Two stories in one lane. Story 1 holds the package, scope, projects, fundings, file versions and CI; story 2 holds work packages, participations, organisation roles, persons and organisations. File versions sit in story 1, beside fundings, since both hang off activities.
+- Decision (2026-12-15): The real-data checks (first full refresh, change pickup, refresh duration) fold into story 2, not a separate story.
+- Decision (2026-12-15): The real-data checks run against a local copy of Paris 1's Oscar, not on the Paris 1 Oscar VM. Production deployment on the VM is outside this epic.
+- Decision (2026-12-15): Epic 4 waits on story 3.2, because its SC-4 check needs type 25 files from a real Paris 1 refresh.

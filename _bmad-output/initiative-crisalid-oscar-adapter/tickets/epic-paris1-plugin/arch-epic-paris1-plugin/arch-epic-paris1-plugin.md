@@ -281,7 +281,7 @@ Local IDs continue above E02's AD-27.
 - **INV-5:** holds by AD-28. The Paris 1 rules stay in `coa_paris1`. The stub job still runs.
 - **INV-6:** holds by AD-28. `coa_paris1` loads through `coa.institutions`.
 - **INV-8:** holds by AD-30 and the companion keys. AD-32 keeps the snapshot free of parent cycles.
-- **SC-1, SC-2, SC-3:** binary. SC-1 and SC-2 are checked on the Paris 1 Oscar VM. SC-3 is the CI job (E03-REQ-24).
+- **SC-1, SC-2, SC-3:** binary. SC-1 and SC-2 are checked against a local copy of Paris 1's Oscar (epic Decision, 2026-12-15). SC-3 is the CI job (E03-REQ-24).
 
 ## Stack
 
@@ -311,4 +311,4 @@ No new dependency. `coa-paris1` declares `dependencies = []`, as the stub does.
 ## Open questions
 
 - Which currency labels Paris 1's Oscar holds, to fill the AD-33 table. The developer checks them read-only on a local Oscar copy during the build. Only the labels enter the repository.
-- The shortest refresh interval. Measured on the first full Paris 1 refresh on the Oscar VM (spine Open questions).
+- The shortest refresh interval. Measured on the first full Paris 1 refresh against a local copy of Paris 1's Oscar (spine Open questions).
