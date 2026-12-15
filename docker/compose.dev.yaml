@@ -1,0 +1,23 @@
+# Development intermediate database. Credentials are local placeholders only.
+name: coa-dev
+
+services:
+  target-db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: coa_owner
+      POSTGRES_PASSWORD: change-me
+      POSTGRES_DB: coa
+    ports:
+      - "5432:5432"
+    volumes:
+      - target-db-data:/var/lib/postgresql
+      - ./init-cdb-role.sql:/docker-entrypoint-initdb.d/init-cdb-role.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coa_owner -d coa"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  target-db-data:
