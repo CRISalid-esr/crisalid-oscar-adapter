@@ -3,7 +3,7 @@ title: 'The seven target tables and their record types'
 type: feature
 ticket: '2'
 created: '2026-12-15'
-status: built
+status: done
 baseline_revision: 'cbde57f4ea10a5948f74346c37e0492506edc3a1'
 route: full
 route_source: auto

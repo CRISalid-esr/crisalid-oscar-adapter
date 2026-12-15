@@ -13,6 +13,7 @@ companions:
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md
 after: []
 refined: true
+status: done
 risk: high
 ---
 
@@ -78,3 +79,4 @@ Bound by the initiative's INV-3, INV-4, INV-7, INV-8 and INV-9.
 - Assumption: `file_version` is a target table in schema `coa`, so its migration belongs to this epic (spine Core entities, AD-6).
 - Decision (2026-12-06): Requirements committed with `refined: false`; an epic tech design with Winston settles tables, columns and organisation shape before slicing.
 - Decision (2026-12-15): Two stories in one code lane (`src/coa/target/` and its migrations): story 1 (schemas, `coa_meta`, CDB grant) before story 2 (target tables, record types, model version).
+- Decision (2026-12-15): Epic closed after a closure check: Done when, E01-REQ-01 to E01-REQ-11, invariants and AD-11 to AD-18 met by code and tests, CI green. Retrospective skipped. SC-1 needs a CDB import of Paris 1 data and carries forward to E02 and E03.
