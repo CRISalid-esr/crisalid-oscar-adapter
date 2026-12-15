@@ -9,7 +9,8 @@ sources:
   - _bmad-output/initiative-crisalid-oscar-adapter/initiative-crisalid-oscar-adapter.md
   - _bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md
-companions: []
+companions:
+  - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh.md
 after: [epic-target-model]
 refined: false
 risk: high
@@ -88,7 +89,8 @@ Bound by the initiative's INV-1, INV-2, INV-5, INV-6, INV-7, INV-8 and INV-10.
 
 ## Notes
 
-- Assumption: The core read model maps `activity`, `project`, `person`, `organization`, `activityperson`, `projectmember`, `activityorganization`, `projectpartner`, `user_role`, `organizationrole`, `organizationtype`, `activitytype`, `contractdocument`, `typedocument`, `currency`, `workpackage`, `workpackageperson`, `discipline` and `activity_discipline`; E03 and E04 extend it.
-- Assumption: Settings are `COA_OSCAR_DATABASE_URL`, `COA_INSTITUTION` (plugin name), `COA_OSCAR_DOCUMENT_ROOT` (Oscar `paths.document_oscar`) and `COA_MAX_DELETE_RATIO`.
+- Assumption: The core read model maps `activity`, `project`, `person`, `organization`, `activityperson`, `projectmember`, `activityorganization`, `projectpartner`, `user_role`, `organizationrole`, `organizationtype`, `activitytype`, `contractdocument`, `typedocument`, `currency`, `workpackage`, `workpackageperson`, `discipline`, `activity_discipline` and `project_discipline`; E03 and E04 extend it.
+- Assumption: Settings are `COA_OSCAR_DATABASE_URL`, `COA_INSTITUTION` (plugin name), `COA_OSCAR_DOCUMENT_ROOT` (Oscar `paths.document_oscar`), `COA_OSCAR_TIMEZONE`, `COA_SOURCE_SYSTEM` and `COA_MAX_DELETE_RATIO`.
 - Assumption: The delete guard compares each target table's deletions with that table's live rows of the source system.
 - Decision (2026-12-15): Requirements committed with `refined: false`; an epic tech design with Winston settles the plugin interface, Oscar read model, fingerprint form, write order and run table before slicing. Draft split: stub records reach the target tables; edits and deletes reach the next refresh; runs locked, counted and logged.
+- Decision (2026-12-15): Epic tech design final (AD-19 to AD-27): project tree as write unit, plugin factory returning `TargetSnapshot`, pre-write snapshot checks, canonical fingerprint form, run table `coa_internal.run`. Ready for slicing.

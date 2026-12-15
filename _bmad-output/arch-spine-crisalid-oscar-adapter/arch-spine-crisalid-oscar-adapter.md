@@ -250,7 +250,7 @@ The Oscar database is whatever PostgreSQL version the institution runs. COA only
 
 **Operational envelope:**
 
-- **Refresh interval:** set by the institution (SC-2). The shortest supported interval is twice the measured duration of a full Paris 1 refresh. E02 measures it.
+- **Refresh interval:** set by the institution (SC-2). The shortest supported interval is twice the measured duration of a full Paris 1 refresh. E03 measures it.
 - **Backups:** the intermediate database can be rebuilt from Oscar with one full refresh, apart from extraction columns and the extraction work state. Institutions back up the intermediate database, because rebuilding extracted values costs LLM calls.
 - **Cost:** the only metered dependency is ILaaS, which `COA_EXTRACT_MAX_FILES_PER_RUN` caps.
 - **Pre-ship gates:**
@@ -288,8 +288,8 @@ The project description's extraction columns sit on PROJECT. A project reaches i
 | Contract | Status | Owning epic | Canonical path |
 |---|---|---|---|
 | Target model: intermediate database schema and semver | Planned | E01 | `src/coa/target/` (`records.py`, `vocab.py`, `tables.py`, `version.py`) and `src/coa/target/migrations/`. Design: [E01 tech design](../initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md) |
-| Oscar read model: mapped classes for plugins | Planned | E02 | `src/coa/oscar/` |
-| Plugin transformation interface and entry point `coa.institutions` | Planned | E02 | `src/coa/plugins/` |
+| Oscar read model: mapped classes for plugins | Planned | E02 | `src/coa/oscar/`. Design: [E02 tech design](../initiative-crisalid-oscar-adapter/tickets/epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh.md) |
+| Plugin transformation interface and entry point `coa.institutions` | Planned | E02 | `src/coa/plugins/`. Design: [E02 tech design](../initiative-crisalid-oscar-adapter/tickets/epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh.md) |
 | Extraction configuration: field, document type ids, prompt template and its variables, configuration version | Planned | E04 | `src/coa/extraction/` |
 
 ## Capability map
@@ -313,4 +313,4 @@ The project description's extraction columns sit on PROJECT. A project reaches i
 ## Open questions
 
 - ILaaS quotas or spending limits that bound `COA_EXTRACT_MAX_FILES_PER_RUN`. The institution running ILaaS can answer; E04 needs it.
-- Paris 1 data volume: activities, persons and file versions in scope. This sets the shortest refresh interval. The institution IT developer can answer; E02 needs it.
+- Paris 1 refresh duration, which sets the shortest refresh interval. E03 measures it on the first full Paris 1 refresh. The data volume is answered in order of magnitude in the [E02 tech design](../initiative-crisalid-oscar-adapter/tickets/epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh.md).
