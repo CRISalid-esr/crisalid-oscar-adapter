@@ -9,9 +9,10 @@ sources:
   - _bmad-output/initiative-crisalid-oscar-adapter/initiative-crisalid-oscar-adapter.md
   - _bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md
   - _bmad-output/brief-crisalid-oscar-adapter/brief-crisalid-oscar-adapter.md
-companions: []
+companions:
+  - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md
 after: []
-refined: false
+refined: true
 risk: high
 ---
 
@@ -19,7 +20,7 @@ risk: high
 
 ## Description
 
-The repository gets its project scaffold and CI, and the intermediate database gets the `coa` schema: target tables, Pydantic record types, Alembic migrations, `coa_meta` with the model's semantic version, and a read-only role for CDB. The CDB maintainers agree the model, designed with the graph's project model in view (spine AD-1, AD-9, AD-10).
+The repository gets its project scaffold and CI, and the intermediate database gets the `coa` schema: target tables, Pydantic record types, Alembic migrations, `coa_meta` with the model's semantic version, and a read-only role for CDB. The model follows the graph's project model (spine AD-1, AD-9, AD-10; tech design AD-11).
 
 ## Outcome
 
@@ -29,7 +30,7 @@ CDB maintainers get one versioned schema to read, the same for every institution
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| SC-1 | First institution's in-scope projects visible in the graph | No import path | Paris 1 in-scope projects visible in the graph through CDB | Not set (brief) | Not set (brief) | CDB import run against the Paris 1 intermediate database | Not sliced |
+| SC-1 | First institution's in-scope projects visible in the graph | No import path | Paris 1 in-scope projects visible in the graph through CDB | Not set (brief) | Not set (brief) | CDB import run against the Paris 1 intermediate database | Story 2 |
 
 ## Invariants
 
@@ -68,12 +69,12 @@ Bound by the initiative's INV-3, INV-4, INV-7, INV-8 and INV-9.
 - parent — _bmad-output/initiative-crisalid-oscar-adapter/initiative-crisalid-oscar-adapter.md, section Capabilities
 - architecture — _bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md, sections AD-1, AD-9, AD-10, Consistency conventions, Structural seed and operations, Explicitly deferred decisions
 - brief — _bmad-output/brief-crisalid-oscar-adapter/brief-crisalid-oscar-adapter.md, section Open questions (OQ-1, OQ-2)
+- architecture — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md, epic tech design: tables, columns, record types, AD-11 to AD-18
 - graph model — https://www.esup-portail.org/wiki/spaces/ESUPCRISalid/pages/1676804099/Mod%C3%A9lisation+des+projets
 
 ## Notes
 
-- Open question: Which target tables, columns and names align the model with the graph's project model (brief OQ-1, OQ-2)? Owner: epic tech design with the CDB maintainers.
-- Open question: Which identifiers do passed-through organisations keep for matching in CDB or the graph? Owner: epic tech design with the CDB maintainers.
 - Assumption: The institution creates the CDB role; COA migrations only grant it privileges, because role creation needs superuser.
 - Assumption: `file_version` is a target table in schema `coa`, so its migration belongs to this epic (spine Core entities, AD-6).
 - Decision (2026-12-06): Requirements committed with `refined: false`; an epic tech design with Winston settles tables, columns and organisation shape before slicing.
+- Decision (2026-12-15): Two stories in one code lane (`src/coa/target/` and its migrations): story 1 (schemas, `coa_meta`, CDB grant) before story 2 (target tables, record types, model version).

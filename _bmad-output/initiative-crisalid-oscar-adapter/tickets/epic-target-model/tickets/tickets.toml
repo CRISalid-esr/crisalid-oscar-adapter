@@ -1,0 +1,32 @@
+# Stories of epic 1, in build order. One code lane: both stories write src/coa/target/ and its migrations.
+
+[[entry]]
+id = 1
+type = "story"
+title = "CDB reads the coa schema and nothing else"
+description = "The scaffold, CI, settings and migrations 0001 and 0002 create the coa and coa_internal schemas, the coa_meta table and the CDB role's read-only grant, which story 2 builds on. The maintainer pushes the branch and confirms the CI run is green."
+verify = "On empty PostgreSQL 16 and 18 testcontainers, alembic upgrade head creates both schemas and coa_meta; the CDB role can read coa, cannot write it and cannot reach coa_internal; a missing CDB role fails the migration by name; CI is green."
+covers = ["E01-REQ-01", "E01-REQ-02", "E01-REQ-03", "E01-REQ-11"]
+invariants = ["INV-3", "INV-4", "INV-9"]
+context = ["_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md", "_bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md"]
+references = ["architecture — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md (Story seam contracts, Data schema and migrations, AD-17, AD-18)", "architecture — _bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md (Consistency conventions, Structural seed and operations)"]
+after = []
+hitl = true
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "The seven target tables and their record types"
+description = "On story 1's migrations, migration 0003 adds the seven target tables, their vocabularies, Pydantic record types and the model version to the coa schema, ready for E02 to write and CDB to read."
+verify = "alembic upgrade head creates the seven tables with bookkeeping, unique (source_system, source_key), composite deferrable foreign keys and vocabulary CHECKs matching the StrEnums; autogenerate finds no difference; a second row with the same (source_system, source_key) is rejected in every table; one frozen, extra-forbidding <Entity>Record exists per table; coa_meta.model_version equals TARGET_MODEL_VERSION; the CDB role reads every new table."
+covers = ["E01-REQ-04", "E01-REQ-05", "E01-REQ-06", "E01-REQ-07", "E01-REQ-08", "E01-REQ-09", "E01-REQ-10"]
+okrs = ["SC-1"]
+invariants = ["INV-3", "INV-7", "INV-8", "INV-9"]
+context = ["_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md"]
+references = ["architecture — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md (Story seam contracts, Data schema and migrations, AD-11 to AD-17)"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
