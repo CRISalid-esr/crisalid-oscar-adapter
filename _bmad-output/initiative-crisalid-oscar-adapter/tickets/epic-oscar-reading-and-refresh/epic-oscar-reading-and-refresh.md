@@ -12,7 +12,7 @@ sources:
 companions:
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh.md
 after: [epic-target-model]
-refined: false
+refined: true
 risk: high
 ---
 
@@ -30,8 +30,8 @@ An institution IT developer gets reading, change detection and refresh for free,
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| SC-2 | Configurable freshness | None | Creations, updates and deletions reach the intermediate database at the next refresh, at the interval the institution sets | Not set (brief) | Not set (brief) | Run table counts per `coa refresh` | Not sliced |
-| SC-3 | Nothing institution-specific in the common code | None | Stub second institution plugin runs in CI; review finds no institution convention in `coa` | Not set (brief) | Not set (brief) | CI job on every change | Not sliced |
+| SC-2 | Configurable freshness | None | Creations, updates and deletions reach the intermediate database at the next refresh, at the interval the institution sets | Not set (brief) | Not set (brief) | Run table counts per `coa refresh` | 2.2, 2.3 |
+| SC-3 | Nothing institution-specific in the common code | None | Stub second institution plugin runs in CI; review finds no institution convention in `coa` | Not set (brief) | Not set (brief) | CI job on every change | 2.1 |
 
 ## Invariants
 
@@ -94,3 +94,6 @@ Bound by the initiative's INV-1, INV-2, INV-5, INV-6, INV-7, INV-8 and INV-10.
 - Assumption: The delete guard compares each target table's deletions with that table's live rows of the source system.
 - Decision (2026-12-15): Requirements committed with `refined: false`; an epic tech design with Winston settles the plugin interface, Oscar read model, fingerprint form, write order and run table before slicing. Draft split: stub records reach the target tables; edits and deletes reach the next refresh; runs locked, counted and logged.
 - Decision (2026-12-15): Epic tech design final (AD-19 to AD-27): project tree as write unit, plugin factory returning `TargetSnapshot`, pre-write snapshot checks, canonical fingerprint form, run table `coa_internal.run`. Ready for slicing.
+- Decision (2026-12-15): Epic refined; requirements and tech design settle behaviour, no epic PRD. Sliced into three stories in one code lane, each after the previous: stub records reach the target tables (2.1), edits and deletes reach the next refresh (2.2), runs locked, counted and logged (2.3).
+- Decision (2026-12-15): Story 2.1 kept whole; splitting the Oscar read model, fixture schema and file access into their own story was declined, since that story would show no outcome end to end. E02-REQ-04 file access rides with 2.1 under the read-only Oscar theme (AD-7).
+- Decision (2026-12-15): Stories stay thin entries with `refine = true`, detailed at pickup, as in epic 1.
