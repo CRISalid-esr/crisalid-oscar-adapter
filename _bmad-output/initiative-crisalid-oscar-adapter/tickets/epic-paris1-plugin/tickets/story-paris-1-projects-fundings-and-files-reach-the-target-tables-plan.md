@@ -3,7 +3,7 @@ title: 'Paris 1 projects, fundings and files reach the target tables'
 type: feature
 ticket: '1'
 created: '2026-12-15'
-status: built
+status: done
 baseline_revision: '5bdfd65371152c0d6d8b076f44ab33cc109f74a7'
 route: full
 route_source: auto

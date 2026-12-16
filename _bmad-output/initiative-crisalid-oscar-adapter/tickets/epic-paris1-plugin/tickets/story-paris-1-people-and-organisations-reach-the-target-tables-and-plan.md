@@ -3,7 +3,7 @@ title: 'Paris 1 people and organisations reach the target tables, and Paris 1 ru
 type: feature
 ticket: '2'
 created: '2026-12-15'
-status: built
+status: done
 baseline_revision: '908993f18892ae180ce19379f16188c66b5b05cd'
 route: full
 route_source: auto
