@@ -2,10 +2,10 @@
 title: "crisalid-oscar-adapter — Product Brief"
 template: brief
 label: "Product Brief"
-version: 1.5.0
+version: 1.6.0
 status: final
 created: "2026-12-05"
-updated: "2026-12-06"
+updated: "2026-12-16"
 sources:
   - docs/intent.md
 ---
@@ -14,15 +14,15 @@ sources:
 
 ## Executive summary
 
-crisalid-oscar-adapter (COA) is a public CRISalid repository of code, not data. It defines the target model: the project data model that the import DAG in crisalid-directory-bridge (CDB) requires to feed the knowledge graph, whatever the source (any Oscar instance or another project database). It also provides the tools to convert an institution's Oscar data into that model. Each institution runs COA on its own infrastructure and fills its own intermediate database. No institution data goes into the repository. COA never writes to Oscar, and CDB reads only the intermediate database, never Oscar.
+crisalid-oscar-adapter (COA) exposes an institution's Oscar research project data, in a published target model, for import into the CRISalid knowledge graph. The target model is the project data model that the import DAG in crisalid-directory-bridge (CDB) reads, whatever the source system (any Oscar instance or another project database). COA provides the tools to convert an institution's Oscar data into that model. Each institution runs COA on its own infrastructure: COA reads Oscar without ever writing to it and fills the institution's intermediate database, which is the only thing CDB reads.
 
-Institutions use Oscar too differently for a mapping file to work. COA therefore splits the work: the common code (reading Oscar, writing the intermediate database, detecting creations, updates and deletions, refreshing, and LLM extraction of missing fields such as scientific descriptions) are written once. Each institution's IT developer writes only their own transformation, as code, public or private, and runs the adapter in-house at the refresh interval they choose.
+Institutions use Oscar too differently for a mapping file to work. COA therefore splits the work: the common code (reading Oscar, writing the intermediate database, detecting creations, updates and deletions, refreshing, and LLM extraction of missing fields such as scientific descriptions) is written once. Each institution's IT developer writes only their own transformation, as code, public or private, and runs the adapter in-house at the refresh interval they choose.
 
 v1 delivers that framework, proven by one first institution implementation. Organisations are passed through for CDB or the graph to match. v1 succeeds when that institution's projects in scope are visible in the graph, stay current at the configured interval, and have their scientific descriptions extracted from attached files, while the common code holds nothing specific to any institution.
 
 ## Problem
 
-Institutions running Oscar hold research project data (projects, activities, people, partner organisations, funding, attached contracts) that belongs in the CRISalid knowledge graph. Today there is no shared way to get it there:
+Institutions running Oscar want their research project data (projects, activities, people, partner organisations, funding, attached contracts) in the CRISalid knowledge graph. Today there is no shared way to get it there:
 
 - Oscar's schema is internal, and institutions use it in very different ways: what counts as a project or an activity, typologies, granularity, and how fields are named and used. A single mapping cannot cover all of them.
 - The import DAG in [crisalid-directory-bridge](https://github.com/CRISalid-esr/crisalid-directory-bridge) (CDB) must not depend on Oscar's schema or on one institution's conventions. It must also never reach the primary Oscar database.
@@ -32,7 +32,7 @@ Without COA, each institution would write a one-off export, and CDB would need p
 
 ## Solution
 
-A public repository of code, holding no institution data, that covers everything upstream of the CDB DAG for Oscar sources:
+A public repository that covers everything upstream of the CDB DAG for Oscar sources:
 
 1. **The target model, defined in this repository:** the project data model CDB requires as input, the same for every source system. Each institution fills its own intermediate database in this model. The model is designed with the graph's project model in view, so CDB has little left to transform.
 2. **Common code:** reusable building blocks to read Oscar (read only), write the intermediate database, detect creations, updates and deletions, and run frequent refreshes.
