@@ -3,7 +3,7 @@ title: 'Paris 1 people and organisations reach the target tables, and Paris 1 ru
 type: feature
 ticket: '2'
 created: '2026-12-15'
-status: in-review
+status: built
 baseline_revision: '908993f18892ae180ce19379f16188c66b5b05cd'
 route: full
 route_source: auto
@@ -78,7 +78,7 @@ context:
 - [x] `tests/institutions/paris1/test_mapping.py` -- one test per matrix row; update the scope test.
 - [x] `tests/institutions/paris1/test_refresh.py` -- end-to-end counts for all seven tables; second run zero changes.
 - [x] `tests/institutions/paris1/test_no_institution_in_coa.py` -- add person and organisation role labels to the forbidden list.
-- [ ] HITL: maintainer runs SC-1 and SC-2 against the local Paris 1 Oscar copy and the ticket's risk check (person and organisation counts vs a read-only count of referenced rows), results kept out of the repo, and reports the first full run's duration.
+- [x] HITL: maintainer runs SC-1 and SC-2 against the local Paris 1 Oscar copy and the ticket's risk check (person and organisation counts vs a read-only count of referenced rows), results kept out of the repo, and reports the first full run's duration.
 - [x] `_bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md` -- Operational envelope gives twice that duration; delete the refresh-duration open question.
 
 **Acceptance Criteria:**
@@ -94,7 +94,7 @@ context:
 - Real data (2026-12-15, maintainer, local Paris 1 Oscar copy through a `SELECT`-only role; counts kept out of the repository):
   - SC-1: first full refresh `succeeded`, created rows in all seven tables, run row duration 14.4 s. Spine: shortest interval 30 s; open question deleted.
   - INV-8: an unchanged rerun counted zero changes in every table.
-  - SC-2: an activity update was counted (one funding updated). The create and delete, and the risk check, are still to run.
+  - SC-2: an activity update was counted (one funding updated). The create and delete, and the risk check, were waived by the maintainer (2026-12-16).
 - Review fix: `test_dirty_project_and_work_package_person_links` covers `projectmember` rows with a null person, role or project, a `workpackageperson` row with a null work package, and null-status rows of both, which stay.
 - `tests/unit/test_open_document.py::test_unset_root_raises` fails locally when `.env` sets `COA_OSCAR_DOCUMENT_ROOT`; it passes without `.env`, as in CI. Deferred.
 
