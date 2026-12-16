@@ -1,0 +1,33 @@
+# Stories of epic 4, in build order. One code lane: both stories write coa.extraction, the `coa extract generate` command and their tests.
+
+[[entry]]
+id = 1
+type = "story"
+title = "A project's documents become three traced descriptions"
+description = "`coa extract generate` reads each pending project's configured-type documents, asks the LLM once, and writes the public, internal and generated descriptions per language to the project, with a record file, and records a project with no readable text or an invalid answer without changing its columns. A second run skips projects whose files and configuration have not changed; story 2 builds on this command."
+verify = "On synthetic PDF, DOCX and XLSX fixtures with a scripted LLM, `coa extract generate` creates its run row and fills the three language maps, extraction metadata and `updated_at` of each live project from configured-type files only, skipping soft-deleted projects and files; a public and an unclear passage both land word for word; an over-long generated value is cut; the Oscar description is unchanged; an invalid answer is `rejected` and a project with no readable file is `no_text`, both with no column change; one record file per project; a plain zip is `unsupported`; a second run makes no LLM call until a file version is added; `coa refresh` leaves the extraction columns untouched."
+covers = ["E04-REQ-01", "E04-REQ-02", "E04-REQ-03", "E04-REQ-04", "E04-REQ-08", "E04-REQ-09", "E04-REQ-10", "E04-REQ-11", "E04-REQ-12", "E04-REQ-13", "E04-REQ-24", "E04-REQ-25", "E04-REQ-26", "E04-REQ-14", "E04-REQ-15", "E04-REQ-16", "E04-REQ-17", "E04-REQ-18", "E04-REQ-19", "E04-REQ-20", "E04-REQ-29"]
+okrs = ["SC-4"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-9", "INV-10"]
+context = ["_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/arch-epic-llm-extraction/arch-epic-llm-extraction.md", "_bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md", "_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/epic-llm-extraction.md", "_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh/arch-epic-oscar-reading-and-refresh.md"]
+references = ["architecture — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/arch-epic-llm-extraction/arch-epic-llm-extraction.md (Story seam contracts, Data schema and migrations, One project, AD-38, AD-39, AD-40, AD-41, AD-42, AD-43, AD-44, AD-47, AD-48, Stack)", "architecture — _bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md (AD-4, AD-5, AD-6)"]
+after = ["epic-oscar-reading-and-refresh"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Extraction survives bad input and ILaaS failures, and Paris 1 passes the release gate"
+description = "On story 1's command, `coa extract generate` unpacks zips safely, rejects timed-out and refused calls, stops when ILaaS is unavailable, honours the run cap and `--retry-rejected`, and counts every outcome. A person then runs it on a local copy of Paris 1's data against ILaaS until the SC-4 release gate passes."
+verify = "With a scripted LLM, a zip within limits is read from a deleted temporary directory, an oversized or path-escaping zip is rejected, a timeout and an HTTP 400 each reject the project and the run continues, `--retry-rejected` processes a rejected project again at its unchanged work key, an unavailable ILaaS fails the run with exit 1, the run stops at the project cap, and the run table holds files processed and projects written, rejected, no_text and pending; on Paris 1's data, every live project with a readable type 25 file ends with a generated description in fr and en."
+covers = ["E04-REQ-05", "E04-REQ-06", "E04-REQ-07", "E04-REQ-27", "E04-REQ-28", "E04-REQ-21", "E04-REQ-22", "E04-REQ-23"]
+okrs = ["SC-4"]
+invariants = ["INV-1", "INV-2", "INV-10"]
+context = ["_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/arch-epic-llm-extraction/arch-epic-llm-extraction.md", "_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/epic-llm-extraction.md"]
+references = ["architecture — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/arch-epic-llm-extraction/arch-epic-llm-extraction.md (Run counts, One run, Failure paths, AI and probabilistic boundaries, AD-44, AD-45, AD-46, Open questions)"]
+after = [1, "3.2"]
+hitl = true
+risk = "high"
+refine = true

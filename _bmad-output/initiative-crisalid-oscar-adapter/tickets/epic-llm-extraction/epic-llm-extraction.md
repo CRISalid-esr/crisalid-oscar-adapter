@@ -30,7 +30,7 @@ Every in-scope project with a readable attached file gets a generated descriptio
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| SC-4 | Scientific descriptions extracted | Oscar descriptions often empty or very short | Every in-scope project with a readable configured-type file gets a generated description, plus public and internal ones where its documents hold them, whatever its Oscar description | Not set (brief) | Not set (brief) | Run table counts per `coa extract generate` | Not sliced |
+| SC-4 | Scientific descriptions extracted | Oscar descriptions often empty or very short | Every in-scope project with a readable configured-type file gets a generated description, plus public and internal ones where its documents hold them, whatever its Oscar description | Not set (brief) | Not set (brief) | Run table counts per `coa extract generate` | 1, 2 |
 
 ## Invariants
 
@@ -102,3 +102,4 @@ Bound by the initiative's INV-1, INV-2, INV-5, INV-9 and INV-10.
 - Decision (2026-12-16): descriptions may be in any language; no column per language. Generated descriptions use a configurable language list, French and English by default.
 - Decision (2026-12-16): the E04 tech design settles the run cap (projects, AD-45), cutting over-long generated values (AD-43), `--retry-rejected` (AD-46) and `no_text` (AD-44).
 - Assumption: ILaaS quotas and the model's context window allow the default `COA_EXTRACT_MAX_PROJECTS_PER_RUN` and `COA_EXTRACT_MAX_INPUT_CHARS`; the institution running ILaaS confirms before the first production run.
+- Decision (2026-12-16): two stories in one code lane. Story 1 builds the whole main path, including `rejected` and `no_text`, so it is checkable alone; story 2 adds zips, ILaaS failure handling, the run cap, `--retry-rejected` and run counts, and holds the Paris 1 release gate after story 3.2. Splitting story 1 or a separate release gate story was considered and not taken.

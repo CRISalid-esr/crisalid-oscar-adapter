@@ -30,7 +30,7 @@ after = [{ epic = 2, needs = "the Oscar read model, the plugin interface, coa re
 id = 4
 slug = "epic-llm-extraction"
 title = "LLM extraction of the project description"
-description = "coa extract generate writes reviewable intermediate files from attached documents through ILaaS, and coa extract import writes the reviewed descriptions to the project's extraction columns, which this epic adds."
+description = "coa extract generate turns each project's attached documents into public, internal and generated descriptions per language through ILaaS, and writes them to the project's extraction columns, which this epic adds, with a record file and no human review."
 covers = ["E04"]
 okrs = ["SC-4"]
 after = [{ epic = 2, needs = "file version records and read-only Oscar file access" }, { epic = 3, needs = "Paris 1 file versions of type 25 from a real Paris 1 refresh (story 3.2) for the SC-4 check" }]
