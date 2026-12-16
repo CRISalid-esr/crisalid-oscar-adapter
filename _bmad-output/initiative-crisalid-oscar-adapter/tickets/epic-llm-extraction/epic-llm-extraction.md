@@ -8,7 +8,8 @@ invariants: [INV-1, INV-2, INV-5, INV-9, INV-10]
 sources:
   - _bmad-output/initiative-crisalid-oscar-adapter/initiative-crisalid-oscar-adapter.md
   - _bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md
-companions: []
+companions:
+  - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/arch-epic-llm-extraction/arch-epic-llm-extraction.md
 after: [epic-oscar-reading-and-refresh, epic-paris1-plugin]
 refined: false
 risk: high
