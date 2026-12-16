@@ -72,7 +72,9 @@ def test_symlink_leaving_the_root_raises_and_opens_nothing(
 
 
 def test_unset_root_raises(no_open: list[object]) -> None:
-    settings = OscarSettings(oscar_database_url="postgresql+psycopg://unused")
+    settings = OscarSettings(
+        oscar_database_url="postgresql+psycopg://unused", oscar_document_root=None
+    )
     with pytest.raises(DocumentPathError, match="COA_OSCAR_DOCUMENT_ROOT"):
         open_document("a.pdf", settings)
     assert no_open == []
