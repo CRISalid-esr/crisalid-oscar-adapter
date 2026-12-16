@@ -8,10 +8,11 @@ invariants: [INV-1, INV-2, INV-5, INV-9, INV-10]
 sources:
   - _bmad-output/initiative-crisalid-oscar-adapter/initiative-crisalid-oscar-adapter.md
   - _bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md
+  - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/arch-epic-llm-extraction/arch-epic-llm-extraction.md
 companions:
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/arch-epic-llm-extraction/arch-epic-llm-extraction.md
 after: [epic-oscar-reading-and-refresh, epic-paris1-plugin]
-refined: false
+refined: true
 risk: high
 ---
 
@@ -19,7 +20,7 @@ risk: high
 
 ## Description
 
-`coa extract generate` reads all of a project's file versions of the configured document types together, unpacks zips, turns documents into text with Kreuzberg, calls ILaaS with the prompt template, and writes the result straight to the project's extraction columns, which this epic adds, with no human review. It yields three variants of the project description, each with one value per language: `public_description`, copied word for word from a passage the documents mark as public; `internal_description`, copied word for word from a description or summary whose public status is unclear; and `generated_description`, a summary the LLM writes from all the documents. Each column names what its value is, so readers judge it by its kind. A record file per project keeps what the LLM returned (spine AD-6, amended by the decisions in Notes).
+`coa extract generate` reads all of a project's file versions of the configured document types together, unpacks zips, turns documents into text with Kreuzberg, calls ILaaS with the prompt template, and writes the result straight to the project's extraction columns, which this epic adds, with no human review. It yields three variants of the project description, each with one value per language: `public_description`, copied word for word from a passage the documents mark as public; `internal_description`, copied word for word from a description or summary whose public status is unclear; and `generated_description`, a summary the LLM writes from all the documents. Each column names what its value is, so readers judge it by its kind. A record file per project keeps what the LLM returned (spine AD-6; [tech design](arch-epic-llm-extraction/arch-epic-llm-extraction.md)).
 
 ## Outcome
 
@@ -48,7 +49,7 @@ Bound by the initiative's INV-1, INV-2, INV-5, INV-9 and INV-10.
 - **E04-REQ-09 — Internal description:** `coa extract generate` shall fill `internal_description` with a description or summary whose public status the documents leave unclear, copied word for word (Decision 2026-12-16).
 - **E04-REQ-10 — Both kept:** WHEN the documents hold both a public and an unclear description, `coa extract generate` shall fill both columns (Decision 2026-12-16).
 - **E04-REQ-11 — Generated description:** `coa extract generate` shall write a `generated_description` for every project with at least one readable in-scope file version (Decision 2026-12-16).
-- **E04-REQ-12 — Generated length:** `coa extract generate` shall keep each `generated_description` within the maximum length the extraction configuration sets (Decision 2026-12-16).
+- **E04-REQ-12 — Generated length:** IF a generated value exceeds the configured maximum length, THEN `coa extract generate` shall cut it within the limit, not reject it (AD-43).
 - **E04-REQ-13 — Per language:** COA shall hold each of the three descriptions as one value per language, for any language (Decision 2026-12-16).
 - **E04-REQ-24 — No fixed languages:** COA shall store a description in a new language without a schema change (Decision 2026-12-16, INV-9).
 - **E04-REQ-25 — Generated languages:** `coa extract generate` shall write `generated_description` in each language the extraction configuration lists, French and English by default (Decision 2026-12-16).
@@ -58,20 +59,24 @@ Bound by the initiative's INV-1, INV-2, INV-5, INV-9 and INV-10.
 - **E04-REQ-16 — Write:** WHEN an ILaaS response passes validation, `coa extract generate` shall write the values, source file versions, model, prompt version and extraction time to the project (Decision 2026-12-16).
 - **E04-REQ-17 — Write timestamp:** WHEN `coa extract generate` changes an extraction column, it shall set the project's `updated_at` (AD-6).
 - **E04-REQ-18 — Both values exposed:** COA shall keep the Oscar `description` beside the extraction columns and choose no value over another (AD-6).
-- **E04-REQ-19 — Process once:** `coa extract generate` shall process each pair of a project's in-scope file version set and extraction configuration version once (AD-6 amended, Decision 2026-12-16).
-- **E04-REQ-20 — Invalid response:** IF an ILaaS response fails schema validation, THEN `coa extract generate` shall record the project as `rejected` with the reason and change no extraction column (AD-6).
-- **E04-REQ-21 — ILaaS unreachable:** IF ILaaS is unreachable, THEN `coa extract generate` shall stop and exit non-zero (AD-6, INV-10).
-- **E04-REQ-22 — Run cap:** `coa extract generate` shall stop a run once it reaches the limit `COA_EXTRACT_MAX_FILES_PER_RUN` sets (AD-6).
-- **E04-REQ-23 (SC-4) — Run counts:** WHEN `coa extract generate` finishes, the run table shall record files processed, projects written and results rejected (AD-6).
+- **E04-REQ-19 — Process once:** `coa extract generate` shall process each pair of a project's in-scope file version set and extraction configuration version once (AD-6, AD-40).
+- **E04-REQ-27 — Retry rejected:** WHERE a run has `--retry-rejected`, `coa extract generate` shall process again each project rejected at its current work key (AD-40, AD-46).
+- **E04-REQ-20 — Invalid response:** IF an ILaaS response fails schema validation, THEN `coa extract generate` shall record the project as `rejected` with the reason and change no extraction column (AD-6, AD-43).
+- **E04-REQ-28 — Bad call:** IF an ILaaS call times out or fails with HTTP 400, THEN `coa extract generate` shall record the project as `rejected` and continue the run (AD-46).
+- **E04-REQ-29 — No text:** IF no in-scope document of a project yields text, THEN `coa extract generate` shall record the project as `no_text` and call no ILaaS (AD-44).
+- **E04-REQ-21 — ILaaS unavailable:** IF ILaaS is unavailable, as AD-46 defines it, THEN `coa extract generate` shall stop the run as `failed` and exit non-zero (AD-6, AD-46).
+- **E04-REQ-22 — Run cap:** `coa extract generate` shall start no more projects in one run than `COA_EXTRACT_MAX_PROJECTS_PER_RUN` allows (AD-45).
+- **E04-REQ-23 (SC-4) — Run counts:** WHEN `coa extract generate` finishes, the run table shall record files processed and projects written, rejected, without text and pending (AD-6).
 
 ## Done when
 
 - For a Paris 1 project with type 25 files, `coa extract generate` fills the extraction columns with a generated description in French and in English by default, and writes a record file, whatever the Oscar description (SC-4).
 - For a project whose documents hold a public abstract and a summary of unclear status, both columns hold the texts word for word, per language.
-- A second `coa extract generate` run makes no ILaaS call for a project with unchanged file versions and an unchanged configuration; a new file version on the project creates new work.
-- An invalid ILaaS response is recorded as `rejected`; an unreachable ILaaS stops the run with a non-zero exit; `coa refresh` is unaffected (INV-10).
+- A second `coa extract generate` run makes no ILaaS call for a project with unchanged file versions and an unchanged configuration; a new file version on the project creates new work; `--retry-rejected` processes rejected projects again.
+- An invalid ILaaS response or a timed-out call is recorded as `rejected`; an unavailable ILaaS stops the run with a non-zero exit; `coa refresh` is unaffected (INV-10).
 - Zip unpacking stays in a temporary directory outside Oscar's, within `COA_EXTRACT_MAX_UNZIPPED_BYTES`, and is deleted afterwards (INV-2).
-- The run table counts files processed, projects written and results rejected (SC-4).
+- The run table counts files processed and projects written, rejected, without text and pending (SC-4).
+- Paris 1 release gate: after runs until nothing is pending and one `--retry-rejected` run, every live project with a readable type 25 file has a generated description in `fr` and `en` (SC-4).
 
 ## Boundaries
 
@@ -86,6 +91,7 @@ Bound by the initiative's INV-1, INV-2, INV-5, INV-9 and INV-10.
 
 - parent — _bmad-output/initiative-crisalid-oscar-adapter/initiative-crisalid-oscar-adapter.md, section Capabilities
 - architecture — _bmad-output/arch-spine-crisalid-oscar-adapter/arch-spine-crisalid-oscar-adapter.md, sections AD-6, AI and probabilistic boundaries, Explicitly deferred decisions
+- tech design — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/arch-epic-llm-extraction/arch-epic-llm-extraction.md, sections Story seam contracts, Data schema and migrations, Invariants and decisions (AD-38 to AD-48)
 
 ## Notes
 
@@ -93,6 +99,6 @@ Bound by the initiative's INV-1, INV-2, INV-5, INV-9 and INV-10.
 - Decision (2026-12-16): one extraction reads all of a project's configured-type file versions together; the work key is the project's file version set plus the configuration version.
 - Decision (2026-12-16): no human review. `coa extract generate` writes the extraction columns itself; `coa extract import` is dropped; record files stay as a trace. Initiative INV-11 is retired.
 - Decision (2026-12-16): COA does not verify that copied values appear word for word; formatting changes during text extraction make a letter-by-letter check impossible.
-- Source conflict: spine AD-6 says two steps with human review, a separate import command, one extracted field, one source file version per value, and work keyed by file version; the decisions above change all of these. Owner: Winston, in the E04 tech design.
-- Assumption: `COA_EXTRACT_MAX_FILES_PER_RUN` keeps its name and counts file versions read; the tech design may rename it.
 - Decision (2026-12-16): descriptions may be in any language; no column per language. Generated descriptions use a configurable language list, French and English by default.
+- Decision (2026-12-16): the E04 tech design settles the run cap (projects, AD-45), cutting over-long generated values (AD-43), `--retry-rejected` (AD-46) and `no_text` (AD-44).
+- Assumption: ILaaS quotas and the model's context window allow the default `COA_EXTRACT_MAX_PROJECTS_PER_RUN` and `COA_EXTRACT_MAX_INPUT_CHARS`; the institution running ILaaS confirms before the first production run.
