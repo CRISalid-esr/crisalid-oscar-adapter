@@ -2,7 +2,8 @@
 
 Migration `0003` creates the same tables from inline definitions; the autogenerate and
 `CHECK`-literal tests keep the two in step. Table `run` lives in `coa_internal`, outside the
-contract; migration `0004` creates it.
+contract; migration `0004` creates it. Migration `0005` adds the extraction columns of
+`project` and table `extraction_attempt` (`coa_internal`).
 """
 
 from enum import StrEnum
@@ -125,6 +126,22 @@ person = Table(
     schema=COA,
 )
 
+DESCRIPTION_COLUMNS: tuple[str, ...] = (
+    "public_description",
+    "internal_description",
+    "generated_description",
+)
+"""The three language-map columns of `project` (AD-38): language code to text."""
+
+EXTRACTION_COLUMNS: tuple[str, ...] = (
+    *DESCRIPTION_COLUMNS,
+    "extraction_source_keys",
+    "extraction_model",
+    "extraction_prompt_version",
+    "extracted_at",
+)
+"""The seven extraction columns of `project`; no target record carries them (AD-16)."""
+
 project = Table(
     "project",
     metadata,
@@ -140,8 +157,25 @@ project = Table(
     Column("start_date", Date),
     Column("end_date", Date),
     Column("subjects", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    # Extraction columns (AD-38): written by `coa extract generate` only, never by refresh.
+    *[
+        Column(name, JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+        for name in DESCRIPTION_COLUMNS
+    ],
+    Column("extraction_source_keys", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("extraction_model", Text),
+    Column("extraction_prompt_version", CHAR(64)),
+    Column("extracted_at", DateTime(timezone=True)),
     _vocab_check("project", "kind", ProjectKind),
     _vocab_check("project", "status", ProjectStatus),
+    *[
+        CheckConstraint(f"jsonb_typeof({name}) = 'object'", name=f"project_{name}_check")
+        for name in DESCRIPTION_COLUMNS
+    ],
+    CheckConstraint(
+        "jsonb_typeof(extraction_source_keys) = 'array'",
+        name="project_extraction_source_keys_check",
+    ),
     schema=COA,
 )
 
@@ -250,3 +284,31 @@ run = Table(
 )
 """One row per COA command run (AD-24); `id` is the `run_id` of the logs. Not in the contract:
 CDB has no access to `coa_internal` (AD-18)."""
+
+ATTEMPT_STATUSES: tuple[str, ...] = ("written", "rejected", "no_text")
+"""Values of `extraction_attempt.status` (AD-41)."""
+
+extraction_attempt = Table(
+    "extraction_attempt",
+    metadata,
+    Column("id", BigInteger, Identity(always=True), primary_key=True),
+    Column("source_system", Text, nullable=False),
+    Column("project_key", Text, nullable=False),
+    Column("work_key", CHAR(64), nullable=False),
+    Column("config_version", CHAR(64), nullable=False),
+    Column("file_version_keys", JSONB, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("retried", Boolean, nullable=False, server_default=false()),
+    Column("reason", Text),
+    Column("run_id", UUID(as_uuid=True), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(
+        "status IN (" + ", ".join(f"'{status}'" for status in ATTEMPT_STATUSES) + ")",
+        name="extraction_attempt_status_check",
+    ),
+    Index("ix_extraction_attempt_project", "source_system", "project_key", "created_at"),
+    schema=COA_INTERNAL,
+)
+"""Work state of `coa extract generate`: one row per processed project and run (AD-41). No
+foreign key, so a project's history survives any schema change; no unique key, so a project
+may come back to an earlier work key (AD-40)."""

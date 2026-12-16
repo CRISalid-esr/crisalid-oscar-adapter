@@ -44,6 +44,39 @@ failed, `2` configuration error.
 - **Logs:** every stdout line is one JSON object carrying the run's `run_id`, the `id` of its
   run row.
 
+## Extract descriptions
+
+```bash
+uv run coa extract generate
+```
+
+`coa extract generate` reads, for each project with new work, the live file versions of the
+types in `COA_EXTRACT_DOCUMENT_TYPES` (through `COA_OSCAR_DOCUMENT_ROOT`, read only), turns
+PDF, DOCX and XLSX into text with Kreuzberg (no OCR), and asks the ILaaS model of
+`COA_LLM_*` once per project. It writes three language maps to `coa.project`:
+`public_description` and `internal_description` (copied from the documents) and
+`generated_description` (a summary in `COA_EXTRACT_GENERATED_LANGUAGES`), with
+`extraction_source_keys`, `extraction_model`, `extraction_prompt_version` and `extracted_at`.
+The Oscar `description` is left as it is, and `coa refresh` never touches these columns.
+Exit codes: `0` succeeded or skipped, `1` failed, `2` configuration error (a missing or
+invalid setting, or an invalid prompt template), raised before any database connection.
+
+- **Work:** a project is processed once per set of file versions and configuration (prompt
+  template, model, languages, limits). Each processed project gets one row in
+  `coa_internal.extraction_attempt`: `written`, `rejected` (no JSON object or an answer that
+  fails validation; the reason holds no answer text) or `no_text` (no readable document, no
+  model call). Only `written` changes the project's columns.
+- **Record files:** one JSON file per processed project under `COA_EXTRACT_OUTPUT_DIR`
+  (`<source_system>/<project key>.json`), with the model's raw answer and the documents used,
+  never their text. They hold institution data: keep them on the server.
+- **Prompt:** the packaged `src/coa/extraction/default_prompt.md` states what to extract and
+  what marks a passage as public. An institution replaces it with
+  `COA_EXTRACT_PROMPT_TEMPLATE`; `$documents` and `$response_format` are required, and
+  `$generated_languages`, `$generated_max_chars`, `$project_name` and `$project_acronym` are
+  available. Write a literal `$` as `$$`.
+- **Lock, run table, logs:** as for `coa refresh`, with its own lock and run rows of command
+  `extract generate`.
+
 ## Test
 
 ```bash

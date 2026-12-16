@@ -118,7 +118,7 @@ def test_upgrade_head_creates_the_seven_tables(owner: Engine) -> None:
     assert _coa_tables(owner) == {"coa_meta", *TABLE_NAMES}
     with owner.connect() as conn:
         head = conn.execute(text("select version_num from coa_internal.alembic_version"))
-        assert head.scalar_one() == "0004"
+        assert head.scalar_one() == "0005"
 
 
 # E01-REQ-10: version at head
@@ -289,4 +289,126 @@ def test_round_trip_through_0002(target_db: TargetDatabase) -> None:
     with engine.connect() as conn:
         version = conn.execute(text("select model_version from coa.coa_meta")).scalar_one()
         assert version == TARGET_MODEL_VERSION
+    engine.dispose()
+
+
+EXTRACTION_DEFAULTS = {
+    "public_description": ("jsonb", "NO", "'{}'::jsonb"),
+    "internal_description": ("jsonb", "NO", "'{}'::jsonb"),
+    "generated_description": ("jsonb", "NO", "'{}'::jsonb"),
+    "extraction_source_keys": ("jsonb", "NO", "'[]'::jsonb"),
+    "extraction_model": ("text", "YES", None),
+    "extraction_prompt_version": ("character", "YES", None),
+    "extracted_at": ("timestamp with time zone", "YES", None),
+}
+
+
+def _columns(engine: Engine, schema: str, table: str) -> dict[str, Any]:
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "select column_name, data_type, is_nullable, column_default "
+                "from information_schema.columns where table_schema = :s and table_name = :t"
+            ),
+            {"s": schema, "t": table},
+        ).all()
+    return {r.column_name: r for r in rows}
+
+
+# AD-38, E04-REQ-24, INV-9: the seven extraction columns of migration 0005
+def test_project_extraction_columns(owner: Engine) -> None:
+    columns = _columns(owner, "coa", "project")
+    for name, expected in EXTRACTION_DEFAULTS.items():
+        row = columns[name]
+        assert (row.data_type, row.is_nullable, row.column_default) == expected, name
+    assert not any(name.startswith("description_") for name in columns)
+    with owner.begin() as conn:
+        _insert(conn, "project")
+        row = conn.execute(
+            text("select public_description, extraction_source_keys from coa.project")
+        ).one()
+    assert (row.public_description, row.extraction_source_keys) == ({}, [])
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "check"),
+    [
+        ("public_description", "[]", "project_public_description_check"),
+        ("internal_description", '"text"', "project_internal_description_check"),
+        ("generated_description", "1", "project_generated_description_check"),
+        ("extraction_source_keys", "{}", "project_extraction_source_keys_check"),
+    ],
+)
+def test_extraction_column_checks(owner: Engine, column: str, value: str, check: str) -> None:
+    with owner.begin() as conn:
+        _insert(conn, "project")
+    with owner.connect() as conn, pytest.raises(IntegrityError, match=check):
+        conn.execute(text(f"update coa.project set {column} = cast(:v as jsonb)"), {"v": value})
+
+
+# AD-41: the attempt table, its status CHECK and index; CDB cannot read it
+def test_extraction_attempt_table(migrated: TargetDatabase, owner: Engine) -> None:
+    columns = _columns(owner, "coa_internal", "extraction_attempt")
+    assert set(columns) == {
+        "id",
+        "source_system",
+        "project_key",
+        "work_key",
+        "config_version",
+        "file_version_keys",
+        "status",
+        "retried",
+        "reason",
+        "run_id",
+        "created_at",
+    }
+    assert columns["retried"].column_default == "false"
+    assert columns["created_at"].column_default == "now()"
+    insert = text(
+        "insert into coa_internal.extraction_attempt (source_system, project_key, work_key, "
+        "config_version, file_version_keys, status, run_id) values ('s', 'p', :w, :w, "
+        "'[]', :status, gen_random_uuid())"
+    )
+    with owner.begin() as conn:
+        for status in tables.ATTEMPT_STATUSES:
+            conn.execute(insert, {"w": "0" * 64, "status": status})
+        index = conn.execute(
+            text(
+                "select indexdef from pg_indexes where indexname = 'ix_extraction_attempt_project'"
+            )
+        ).scalar_one()
+    assert "(source_system, project_key, created_at)" in index
+    with (
+        owner.connect() as conn,
+        pytest.raises(IntegrityError, match="extraction_attempt_status_check"),
+    ):
+        conn.execute(insert, {"w": "0" * 64, "status": "other"})
+    cdb = migrated.cdb_engine()
+    with cdb.connect() as conn, pytest.raises(ProgrammingError, match="permission denied"):
+        conn.execute(text("select * from coa_internal.extraction_attempt"))
+    with cdb.connect() as conn:
+        conn.execute(text("select generated_description, extracted_at from coa.project"))
+    cdb.dispose()
+
+
+# INV-9: migration 0005 sets 0.2.0; its downgrade removes the columns and the table
+def test_round_trip_through_0004(target_db: TargetDatabase) -> None:
+    target_db.upgrade()
+    engine = target_db.owner_engine()
+    with engine.connect() as conn:
+        version = conn.execute(text("select model_version from coa.coa_meta")).scalar_one()
+    assert version == TARGET_MODEL_VERSION == "0.2.0"
+
+    target_db.downgrade("0004")
+    assert not set(EXTRACTION_DEFAULTS) & set(_columns(engine, "coa", "project"))
+    with engine.connect() as conn:
+        found = conn.execute(text("select to_regclass('coa_internal.extraction_attempt')"))
+        assert found.scalar() is None
+        assert conn.execute(text("select model_version from coa.coa_meta")).scalar_one() == "0.1.0"
+        head = conn.execute(text("select version_num from coa_internal.alembic_version"))
+        assert head.scalar_one() == "0004"
+
+    target_db.upgrade()
+    assert set(EXTRACTION_DEFAULTS) <= set(_columns(engine, "coa", "project"))
+    command.check(target_db.alembic_config())
     engine.dispose()

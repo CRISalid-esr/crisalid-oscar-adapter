@@ -6,6 +6,8 @@ Rows here are synthetic (INV-4). Every run's stdout is checked to be JSON lines 
 """
 
 import json
+import subprocess
+import sys
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
@@ -35,7 +37,7 @@ from coa.target.records import (
     PersonRecord,
     ProjectRecord,
 )
-from coa.target.tables import TARGET_TABLES
+from coa.target.tables import EXTRACTION_COLUMNS, TARGET_TABLES
 from coa.target.vocab import ProjectKind
 from tests.conftest import OscarDatabase, TargetDatabase
 from tests.snapshots import two_tree_snapshot
@@ -52,6 +54,8 @@ RECORD_TYPES: dict[str, type[BaseModel]] = {
     "file_version": FileVersionRecord,
 }
 BOOKKEEPING = {"id", "source_system", "created_at", "updated_at", "deleted_at", "fingerprint"}
+NOT_IN_RECORDS = BOOKKEEPING | set(EXTRACTION_COLUMNS)
+"""Row columns no record carries: bookkeeping and the extraction columns (AD-16)."""
 
 
 @dataclass(frozen=True)
@@ -156,7 +160,7 @@ def _use_plugin(monkeypatch: pytest.MonkeyPatch, transform: Any) -> None:
 
 
 def _recomputed(table: str, row: Any) -> str:
-    values = {k: v for k, v in row._mapping.items() if k not in BOOKKEEPING}
+    values = {k: v for k, v in row._mapping.items() if k not in NOT_IN_RECORDS}
     return fingerprint(RECORD_TYPES[table].model_validate(values))
 
 
@@ -560,3 +564,14 @@ def test_delete_guard_exits_1_and_writes_nothing(env: Env) -> None:
     assert "max_delete_ratio" in output
     assert env.by_key() == before
     _assert_failed_before_writing(env.run(run_id), "DeleteGuardError")
+
+
+# INV-10: the refresh command loads no extraction code and no LLM client
+def test_refresh_imports_no_extraction_code() -> None:
+    code = (
+        "import sys, coa.cli; "
+        "loaded = [m for m in sys.modules if m.startswith(('coa.extraction', 'langchain', "
+        "'openai', 'kreuzberg'))]; "
+        "assert not loaded, loaded"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
