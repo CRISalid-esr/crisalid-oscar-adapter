@@ -30,7 +30,7 @@ The brief sets binary success criteria with no numeric bounds; IDs are kept verb
 | SC-1 | First institution's in-scope projects visible in the graph | No import path | Paris 1 in-scope projects visible in the graph through CDB | Not set (brief) | Not set (brief) | CDB import run against the Paris 1 intermediate database | E01, E03 |
 | SC-2 | Configurable freshness | None | Creations, updates and deletions reach the intermediate database at the next refresh, at the interval the institution sets | Not set (brief) | Not set (brief) | Run table counts per `coa refresh` (spine) | E02, E03 |
 | SC-3 | Nothing institution-specific in the common code | None | Stub second institution plugin runs in CI; review finds no institution convention in `coa` | Not set (brief) | Not set (brief) | CI job on every change | E02, E03 |
-| SC-4 | Scientific descriptions extracted | Oscar descriptions often empty or very short | Every in-scope project with an attached file holding a description gets an extracted one, whatever its Oscar description | Not set (brief) | Not set (brief) | Run table counts per `coa extract generate` and `coa extract import` (spine) | E04 |
+| SC-4 | Scientific descriptions extracted | Oscar descriptions often empty or very short | Every in-scope project with a readable configured-type file gets a generated description, plus public and internal ones where its documents hold them, whatever its Oscar description | Not set (brief) | Not set (brief) | Run table counts per `coa extract generate` and `coa extract import` (spine) | E04 |
 
 ## Capabilities
 
@@ -41,7 +41,7 @@ IDs and handles are taken verbatim from the spine's Capability map.
 | E01 | Target model: intermediate database schema, migrations, `coa_meta`, model aligned with the graph, with the CDB maintainers | epic-target-model | SC-1 |
 | E02 | Oscar reading and refresh: read-only Oscar model, plugin interface and loader, Typer CLI, snapshot comparison, soft deletes, run locks, run table, test-only stub plugin | epic-oscar-reading-and-refresh | SC-2, SC-3 |
 | E03 | Paris 1 and proof of no institution logic: Paris 1 plugin, stub second institution run in CI | epic-paris1-plugin | SC-1, SC-2, SC-3 |
-| E04 | LLM extraction: `coa extract generate` and `coa extract import` for the project description, with human review between them | epic-llm-extraction | SC-4 |
+| E04 | LLM extraction: `coa extract generate` and `coa extract import` for the project description in three variants (public, internal, generated), each per language, with human review between them | epic-llm-extraction | SC-4 |
 
 ## Invariants
 
@@ -62,7 +62,7 @@ IDs and handles are taken verbatim from the spine's Capability map.
 - CDB imports Paris 1's in-scope projects from the intermediate database into the graph, reading nothing else (SC-1, INV-3).
 - A creation, an update and a hard delete in Paris 1's Oscar each appear in the intermediate database after the next scheduled `coa refresh`, and the run table counts them (SC-2, INV-7).
 - CI runs lint, `mypy --strict`, the tests and a stub second institution plugin green on every change (SC-3, INV-5).
-- For a Paris 1 project with a configured-type attached file holding a description, the extracted description is in the target table after review and import, whatever its Oscar description (SC-4, INV-11).
+- For a Paris 1 project with a configured-type attached file, the generated description, and the public and internal ones its documents hold, are in the target table after review and import, whatever its Oscar description (SC-4, INV-11).
 
 ## Boundaries
 
