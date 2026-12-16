@@ -11,7 +11,7 @@ sources:
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/arch-epic-llm-extraction/arch-epic-llm-extraction.md
 companions:
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/arch-epic-llm-extraction/arch-epic-llm-extraction.md
-after: [epic-oscar-reading-and-refresh, epic-paris1-plugin]
+after: [epic-oscar-reading-and-refresh]
 refined: true
 risk: high
 ---
@@ -103,3 +103,4 @@ Bound by the initiative's INV-1, INV-2, INV-5, INV-9 and INV-10.
 - Decision (2026-12-16): the E04 tech design settles the run cap (projects, AD-45), cutting over-long generated values (AD-43), `--retry-rejected` (AD-46) and `no_text` (AD-44).
 - Assumption: ILaaS quotas and the model's context window allow the default `COA_EXTRACT_MAX_PROJECTS_PER_RUN` and `COA_EXTRACT_MAX_INPUT_CHARS`; the institution running ILaaS confirms before the first production run.
 - Decision (2026-12-16): two stories in one code lane. Story 1 builds the whole main path, including `rejected` and `no_text`, so it is checkable alone; story 2 adds zips, ILaaS failure handling, the run cap, `--retry-rejected` and run counts, and holds the Paris 1 release gate after story 3.2. Splitting story 1 or a separate release gate story was considered and not taken.
+- Decision (2026-12-16): the Paris 1 epic is no longer a whole-epic prerequisite; only story 2 needs Paris 1 data, through its own prerequisite on story 3.2.
