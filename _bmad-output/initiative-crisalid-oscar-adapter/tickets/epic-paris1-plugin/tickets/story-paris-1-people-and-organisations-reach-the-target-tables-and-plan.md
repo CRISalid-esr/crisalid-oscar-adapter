@@ -96,7 +96,7 @@ context:
   - INV-8: an unchanged rerun counted zero changes in every table.
   - SC-2: an activity update was counted (one funding updated). The create and delete, and the risk check, were waived by the maintainer (2026-12-16).
 - Review fix: `test_dirty_project_and_work_package_person_links` covers `projectmember` rows with a null person, role or project, a `workpackageperson` row with a null work package, and null-status rows of both, which stay.
-- `tests/unit/test_open_document.py::test_unset_root_raises` fails locally when `.env` sets `COA_OSCAR_DOCUMENT_ROOT`; it passes without `.env`, as in CI. Deferred.
+- `tests/unit/test_open_document.py::test_unset_root_raises` sets `oscar_document_root=None` explicitly, so a local `.env` or environment value no longer breaks it.
 
 ## Plan Change Log
 
