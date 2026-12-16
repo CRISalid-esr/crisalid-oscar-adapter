@@ -84,7 +84,7 @@ The edge is the split: what every Oscar institution shares (Oscar reading, writi
 - LLM extraction of missing fields from attached files, starting with scientific descriptions;
 - organisations passed through as they are. Matching against organisations already in the graph is left to CDB or the graph.
 
-**Deployment:** each institution runs the adapter on its own infrastructure. Its data stays in its own Oscar and intermediate databases; the repository holds only code.
+**Deployment:** each institution runs the adapter on its own infrastructure.
 
 **Out of v1:** other institutions' implementations; organisation matching.
 
