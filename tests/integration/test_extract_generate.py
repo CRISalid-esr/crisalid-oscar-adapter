@@ -1045,3 +1045,15 @@ def test_unclassified_model_error_fails_the_run(env: Env) -> None:
     assert run.error == "ModelCallFailed: model call failed: ModelNotFoundError"
     assert run.counts["projects_pending"] == 2
     assert env.attempts() == []
+
+
+# AD-24: a file version that cannot be opened is not counted in files_processed
+def test_missing_file_is_not_counted(env: Env) -> None:
+    _project(env, 1, {"p1/a.pdf": docs.pdf("P1 text"), "p1/gone.pdf": docs.pdf("gone")})
+    (env.root / "p1/gone.pdf").unlink()
+    env.script(answer())
+    code, output, run_id = env.run()
+    assert code == 0, output
+    assert env.run_row(run_id).counts["files_processed"] == 1
+    statuses = sorted(d["status"] for d in env.record("oscar:project:1")["documents"])
+    assert statuses == ["read", "unreadable"]

@@ -10,6 +10,7 @@ writing anything (E04-REQ-07).
 """
 
 import io
+import lzma
 import re
 import tempfile
 import zipfile
@@ -41,8 +42,17 @@ TEMP_PREFIX: Final = "coa-extract-"
 CHUNK_BYTES: Final = 64 * 1024
 
 _DRIVE = re.compile(r"^[A-Za-z]:")
-_ENTRY_ERRORS: Final = (zipfile.BadZipFile, RuntimeError, OSError, EOFError, zlib.error)
-"""Errors of one archive entry: bad CRC or header, encryption, unsupported compression."""
+_ENTRY_ERRORS: Final = (
+    zipfile.BadZipFile,
+    RuntimeError,
+    OSError,
+    EOFError,
+    zlib.error,
+    lzma.LZMAError,
+)
+"""Errors reading one archive entry: bad CRC or header, encryption, unsupported or corrupt
+compression. Caught only around reads from the archive, never around writes to the temporary
+directory, whose errors fail the run."""
 
 
 def detect_kind(data: bytes) -> DocumentKind | None:
@@ -191,19 +201,29 @@ def _unpack(
         path = directory / str(index)
         size = 0
         status: DocumentStatus | None = None
-        try:
-            with archive.open(info) as source, path.open("wb") as sink:
-                while chunk := source.read(CHUNK_BYTES):
-                    if size + len(chunk) > limits.max_file_bytes:
-                        status = "rejected_file"
-                        break
-                    if written + len(chunk) > limits.max_unzipped_bytes:
-                        return None
-                    sink.write(chunk)
-                    size += len(chunk)
-                    written += len(chunk)
-        except _ENTRY_ERRORS:
-            status = "unreadable"
+        with path.open("wb") as sink:
+            try:
+                source = archive.open(info)
+            except _ENTRY_ERRORS:
+                status = "unreadable"
+            else:
+                with source:
+                    while True:
+                        try:
+                            chunk = source.read(CHUNK_BYTES)
+                        except _ENTRY_ERRORS:
+                            status = "unreadable"
+                            break
+                        if not chunk:
+                            break
+                        if size + len(chunk) > limits.max_file_bytes:
+                            status = "rejected_file"
+                            break
+                        if written + len(chunk) > limits.max_unzipped_bytes:
+                            return None
+                        sink.write(chunk)
+                        size += len(chunk)
+                        written += len(chunk)
         unpacked.append((name, None if status else path, status))
     return unpacked
 
@@ -213,20 +233,24 @@ def _read_archive(
 ) -> list[Document]:
     """One document per file entry of a top-level archive, in entry path order."""
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            infos = sorted(archive.infolist(), key=lambda info: info.filename)
-            entries: list[tuple[zipfile.ZipInfo, str]] = []
-            for info in infos:
-                name = _safe_entry_name(info.filename)
-                if name is None:
-                    return [replace(base, status="rejected_archive")]
-                if not info.is_dir():
-                    entries.append((info, name))
-            if not entries:
-                return [replace(base, status="empty")]
-            unpacked = _unpack(archive, entries, limits, directory)
+        archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile, OSError, ValueError:
         return [replace(base, status="unreadable")]
+    with archive:
+        try:
+            infos = sorted(archive.infolist(), key=lambda info: info.filename)
+        except zipfile.BadZipFile, OSError, ValueError:
+            return [replace(base, status="unreadable")]
+        entries: list[tuple[zipfile.ZipInfo, str]] = []
+        for info in infos:
+            name = _safe_entry_name(info.filename)
+            if name is None:
+                return [replace(base, status="rejected_archive")]
+            if not info.is_dir():
+                entries.append((info, name))
+        if not entries:
+            return [replace(base, status="empty")]
+        unpacked = _unpack(archive, entries, limits, directory)
     if unpacked is None:
         return [replace(base, status="rejected_archive")]
     documents: list[Document] = []
@@ -234,12 +258,7 @@ def _read_archive(
         if path is None:
             documents.append(replace(base, status=status or "unreadable", entry=name))
             continue
-        try:
-            entry_data = path.read_bytes()
-        except OSError:
-            documents.append(replace(base, status="unreadable", entry=name))
-            continue
-        documents.append(_text_document(base, entry_data, extractor, name))
+        documents.append(_text_document(base, path.read_bytes(), extractor, name))
     return documents
 
 
@@ -249,12 +268,14 @@ def _read_file_version(
     limits: Limits,
     opener: Opener,
     directory: Path,
+    on_open: Callable[[], None],
 ) -> list[Document]:
     base = Document(
         file_version.source_key, file_version.file_name, file_version.type_label, "unreadable"
     )
     try:
         with opener(file_version.source_path) as handle:
+            on_open()
             data = handle.read(limits.max_file_bytes + 1)
     except DocumentPathError, OSError:
         return [base]
@@ -270,17 +291,21 @@ def read_project_documents(
     extractor: TextExtractor,
     limits: Limits,
     opener: Opener = open_document,
+    on_open: Callable[[], None] = lambda: None,
 ) -> list[Document]:
     """The documents of a project's file versions, in their order, zip entries in path order.
 
     Archives are unpacked under one temporary directory, deleted when this returns or raises.
+    `on_open` runs once per file version whose `opener` call succeeded, a zip as one.
     """
     with tempfile.TemporaryDirectory(prefix=TEMP_PREFIX) as temporary:
         root = Path(temporary)
         documents: list[Document] = []
         for index, file_version in enumerate(file_versions):
             documents.extend(
-                _read_file_version(file_version, extractor, limits, opener, root / str(index))
+                _read_file_version(
+                    file_version, extractor, limits, opener, root / str(index), on_open
+                )
             )
         return documents
 

@@ -1,6 +1,7 @@
 """Type detection, per-document status, zip unpacking and the `$documents` budget (AD-44)."""
 
 import io
+import lzma
 import tempfile
 import zipfile
 from collections.abc import Callable
@@ -353,3 +354,56 @@ def test_corrupt_entry_is_unreadable_and_others_read() -> None:
     files, opener = _files(**{"a.zip": bytes(archive)})
     documents = read_project_documents(files, RecordingExtractor(), LIMITS, opener)
     assert [(d.entry, d.status) for d in documents] == [("a.pdf", "unreadable"), ("b.pdf", "read")]
+
+
+def test_corrupt_lzma_entry_is_unreadable_and_others_read() -> None:
+    payload = b"%PDF " + bytes(range(256)) * 40
+    clean = fixtures.zip_of({"a.pdf": payload}, compression=zipfile.ZIP_LZMA)
+    with zipfile.ZipFile(io.BytesIO(clean)) as archive:
+        info = archive.getinfo("a.pdf")
+    start = info.header_offset + 30 + len(info.filename) + len(info.extra)
+    damaged = bytearray(clean)
+    for offset in range(start + 20, start + info.compress_size - 4):
+        damaged[offset] ^= 0x5A
+    with zipfile.ZipFile(io.BytesIO(bytes(damaged))) as archive, pytest.raises(lzma.LZMAError):
+        archive.read("a.pdf")
+    # Append a readable second entry to the damaged archive.
+    buffer = io.BytesIO(bytes(damaged))
+    with zipfile.ZipFile(buffer, "a") as archive:
+        archive.writestr("b.pdf", fixtures.pdf("b"))
+    files, opener = _files(**{"a.zip": buffer.getvalue()})
+    documents = read_project_documents(files, RecordingExtractor(), LIMITS, opener)
+    assert [(d.entry, d.status) for d in documents] == [("a.pdf", "unreadable"), ("b.pdf", "read")]
+
+
+def test_temp_dir_write_error_propagates(temp_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    original = Path.open
+
+    def full_disk(self: Path, mode: str = "r", *args: object, **kwargs: object) -> object:
+        if "w" in mode:
+            raise OSError(28, "No space left on device")
+        return original(self, mode, *args, **kwargs)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(Path, "open", full_disk)
+    files, opener = _files(**{"a.zip": fixtures.plain_zip("x")})
+    with pytest.raises(OSError, match="No space left"):
+        read_project_documents(files, RecordingExtractor(), LIMITS, opener)
+    assert list(temp_root.iterdir()) == []
+
+
+def test_on_open_counts_only_opened_file_versions() -> None:
+    files, opener = _files(
+        **{"a.pdf": fixtures.pdf("a"), "b.zip": fixtures.plain_zip("b"), "missing.pdf": b""}
+    )
+
+    def open_or_fail(path: str) -> BinaryIO:
+        if path == "missing.pdf":
+            raise FileNotFoundError(path)
+        return opener(path)
+
+    opened: list[None] = []
+    documents = read_project_documents(
+        files, RecordingExtractor(), LIMITS, open_or_fail, on_open=lambda: opened.append(None)
+    )
+    assert [d.status for d in documents] == ["read", "read", "unreadable"]
+    assert len(opened) == 2

@@ -53,12 +53,15 @@ class RunCounts:
     """`run.counts` of `coa extract generate` (AD-24)."""
 
     files_processed: int = 0
-    """File versions whose reading started, a zip as one, the interrupted project included."""
+    """File versions opened, a zip as one, the interrupted project included."""
     projects_written: int = 0
     projects_rejected: int = 0
     projects_no_text: int = 0
     projects_pending: int = 0
     """Selected projects not finished: capped, never started, or interrupted."""
+
+    def file_opened(self) -> None:
+        self.files_processed += 1
 
     def as_dict(self) -> dict[str, int]:
         return asdict(self)
@@ -79,8 +82,11 @@ def _extract(
     llm: StructuredLLM,
     extractor: TextExtractor,
     limits: Limits,
+    counts: RunCounts,
 ) -> Outcome:
-    documents = read_project_documents(project.file_versions, extractor, limits)
+    documents = read_project_documents(
+        project.file_versions, extractor, limits, on_open=counts.file_opened
+    )
     value, documents = build_documents(documents, config.max_input_chars)
     if not value:
         return Outcome("no_text", documents, reason="no document yields text")
@@ -144,8 +150,9 @@ def generate(
 
     processed = 0
     for project in selected:
-        counts.files_processed += len(project.file_versions)
-        status = _process(engine, settings, config, llm, extractor, limits, project, run_id, log)
+        status = _process(
+            engine, settings, config, llm, extractor, limits, counts, project, run_id, log
+        )
         counts.projects_pending -= 1
         if status is None:
             continue
@@ -166,13 +173,14 @@ def _process(
     llm: StructuredLLM,
     extractor: TextExtractor,
     limits: Limits,
+    counts: RunCounts,
     project: PendingProject,
     run_id: UUID,
     log: Any,
 ) -> AttemptStatus | None:
     """The attempt status, or `None` when the project was deleted during the run."""
     plog = log.bind(project_key=project.source_key)
-    outcome = _extract(project, config, llm, extractor, limits)
+    outcome = _extract(project, config, llm, extractor, limits, counts)
     extracted_at = datetime.now(UTC)
     result = None
     truncated: tuple[str, ...] = ()

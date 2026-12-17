@@ -3,14 +3,14 @@ title: 'Extraction survives bad input and ILaaS failures, and Paris 1 passes the
 type: feature
 ticket: '2'
 created: '2026-12-17'
-status: in-progress
+status: in-review
 baseline_revision: 'f8aae2ee9f9dacb0bdd79b431e741585893a2db7'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-llm-extraction/tickets/story-extraction-survives-bad-input-and-ilaas-failures-and-paris-1.md
@@ -93,6 +93,8 @@ context:
 - Archive entries are copied to `<tmp>/<file version index>/<entry index>`, not `<tmp>/<n>/<safe name>`: the entry path is kept on the `Document` only, so duplicate names, file/directory clashes and over-long names cannot break or redirect a write. Every entry name, directories included, is checked before anything is written.
 - A model client error that is neither a bad call nor unavailable (404, 422, ...) still fails the run, wrapped in `ModelCallFailed` whose message is the class and HTTP status only, so no response body reaches the log or `run.error`. `ModelUnavailable` subclasses it.
 - `detect_kind` returns `archive` for any zip that is not DOCX or XLSX (AD-44), PPTX included; bytes starting `PK` that do not open as a zip stay `unsupported`.
+- `files_processed` counts only file versions whose `open_document()` call succeeded (a zip as one), the interrupted project included, per AD-24 "every file version it opened"; a missing or refused file is not counted. `read_project_documents` reports each open through an `on_open` callback. This replaces the Design Notes "Counts" rule of counting every file version whose reading started.
+- Only errors reading from an archive (opening it, listing it, opening or reading an entry, `lzma.LZMAError` included) make it or an entry `unreadable`. Errors creating, writing or reading back files in the temporary directory propagate and fail the run, so a full temp disk never records a project as `no_text`.
 
 ## Plan Change Log
 
