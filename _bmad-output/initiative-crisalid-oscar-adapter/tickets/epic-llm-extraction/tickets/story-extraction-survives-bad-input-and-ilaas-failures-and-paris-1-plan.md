@@ -3,7 +3,7 @@ title: 'Extraction survives bad input and ILaaS failures, and Paris 1 passes the
 type: feature
 ticket: '2'
 created: '2026-12-17'
-status: in-review
+status: built
 baseline_revision: 'f8aae2ee9f9dacb0bdd79b431e741585893a2db7'
 route: full
 route_source: auto
@@ -101,6 +101,19 @@ context:
 - `httpx2` (not `httpx`) in the dev group: `openai` 3.71 is built on `httpx2`, so the classification tests mock its transport.
 
 ## Review Triage Log
+
+**Pass 1 (quick):** high 0, medium 2, low 5, false 0, maybe-false 0, plus 1 rejected (no code defect). Patches 3, rejected 5, deferred 0.
+
+| Finding | Verdict | Route | Evidence / action |
+|---|---|---|---|
+| Corrupt LZMA entry escapes `_ENTRY_ERRORS`, fails every run at that project | medium | patch | Reproduced: damaged LZMA stream raises `_lzma.LZMAError`. Added to `_ENTRY_ERRORS`; test added (`17148ea`). |
+| Local temp-dir `OSError` (disk full) recorded `unreadable` → permanent `no_text` | medium | patch | `OSError` caught around `mkdir`/`open("wb")`/`write`/`read_bytes`. Catch narrowed to archive reads; writes propagate; test added. |
+| `files_processed` counts file versions whose open failed | low | patch | Story AD-24 says "opened"; counted before reading. `on_open` callback counts after a successful open; tests added. |
+| No cap on zip entry count (inodes, memory) | low | rejected | Needs a crafted zip uploaded to Oscar; fix adds a new guard and setting. Reported to the user as a residual risk. |
+| Temp dir not checked to be outside the document root | low | rejected | Needs `TMPDIR` set inside `COA_OSCAR_DOCUMENT_ROOT`; fix adds a guard. |
+| Bomb test does not distinguish written from declared sizes | low | rejected | Code counts bytes written (`_unpack`); only the test's strength is in question; a lying-size fixture is more than a direct correction. |
+| Earlier non-JSON answer lost when a JSON retry then times out | low | rejected | Needs no-JSON then timeout/400 on the correction call; fix adds state to `StructuredLLM`. |
+| INV-10 refresh test sets only unread variables | — | rejected | No code defect; the test meets the Verification row; independence is also covered by `test_refresh_imports_no_extraction_code`. |
 
 ## Design Notes
 
