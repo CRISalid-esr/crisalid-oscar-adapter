@@ -2,15 +2,22 @@
 
 Every file is opened through `open_document()`, under the Oscar document root, in mode `rb`
 (INV-2); nothing is written under it. The type comes from the content, not from Oscar's
-`mime_type` or the file name. Zip archives that are neither DOCX nor XLSX are left
-`unsupported` in this story: no entry is read.
+`mime_type` or the file name. A top-level zip archive that is neither DOCX nor XLSX is
+unpacked into one `tempfile.TemporaryDirectory(prefix="coa-extract-")` per project, which the
+context manager deletes on success and on failure (E04-REQ-05, -06). Unpacking counts the
+bytes written, not the sizes the archive declares, and refuses unsafe entry paths before
+writing anything (E04-REQ-07).
 """
 
 import io
+import re
+import tempfile
 import zipfile
+import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from pathlib import Path
 from typing import BinaryIO, Final, Literal, Protocol
 
 import kreuzberg
@@ -18,7 +25,10 @@ import kreuzberg
 from coa.oscar.documents import DocumentPathError, open_document
 
 type DocumentType = Literal["pdf", "docx", "xlsx"]
-type DocumentStatus = Literal["read", "unsupported", "unreadable", "empty"]
+type DocumentKind = Literal["pdf", "docx", "xlsx", "archive"]
+type DocumentStatus = Literal[
+    "read", "unsupported", "unreadable", "empty", "rejected_archive", "rejected_file"
+]
 
 MIME_TYPES: Final[dict[DocumentType, str]] = {
     "pdf": "application/pdf",
@@ -27,10 +37,16 @@ MIME_TYPES: Final[dict[DocumentType, str]] = {
 }
 
 BLOCK_SEPARATOR: Final = "\n\n"
+TEMP_PREFIX: Final = "coa-extract-"
+CHUNK_BYTES: Final = 64 * 1024
+
+_DRIVE = re.compile(r"^[A-Za-z]:")
+_ENTRY_ERRORS: Final = (zipfile.BadZipFile, RuntimeError, OSError, EOFError, zlib.error)
+"""Errors of one archive entry: bad CRC or header, encryption, unsupported compression."""
 
 
-def detect_type(data: bytes) -> DocumentType | None:
-    """PDF, DOCX or XLSX from the bytes; `None` for anything else, a plain zip included."""
+def detect_kind(data: bytes) -> DocumentKind | None:
+    """PDF, DOCX, XLSX or another zip (`archive`) from the bytes; `None` for anything else."""
     if data.startswith(b"%PDF"):
         return "pdf"
     if not data.startswith(b"PK"):
@@ -40,13 +56,12 @@ def detect_type(data: bytes) -> DocumentType | None:
             names = archive.namelist()
     except zipfile.BadZipFile, OSError, ValueError:
         return None
-    if "[Content_Types].xml" not in names:
-        return None
-    if any(name.startswith("word/") for name in names):
-        return "docx"
-    if any(name.startswith("xl/") for name in names):
-        return "xlsx"
-    return None
+    if "[Content_Types].xml" in names:
+        if any(name.startswith("word/") for name in names):
+            return "docx"
+        if any(name.startswith("xl/") for name in names):
+            return "xlsx"
+    return "archive"
 
 
 class TextExtractionError(Exception):
@@ -88,7 +103,10 @@ class FileVersion:
 
 @dataclass(frozen=True)
 class Document:
-    """The outcome of reading one file version. `text` never leaves the process."""
+    """One document read from a file version, or a zip entry of it (`entry`).
+
+    `text` never leaves the process.
+    """
 
     file_version_key: str
     file_name: str | None
@@ -96,6 +114,8 @@ class Document:
     status: DocumentStatus
     text: str = ""
     chars_sent: int = 0
+    entry: str | None = None
+    """The entry path inside a zip file version; `None` for the file version itself."""
 
     @property
     def chars(self) -> int:
@@ -106,7 +126,7 @@ class Document:
         return {
             "file_version_key": self.file_version_key,
             "file_name": self.file_name,
-            "entry": None,
+            "entry": self.entry,
             "type_label": self.type_label,
             "status": self.status,
             "chars": self.chars,
@@ -114,44 +134,161 @@ class Document:
         }
 
 
+@dataclass(frozen=True)
+class Limits:
+    """Byte caps of reading (AD-44)."""
+
+    max_file_bytes: int
+    """One document, zip entries included."""
+    max_unzipped_bytes: int
+    """Bytes written while unpacking one archive."""
+
+
 type Opener = Callable[[str], BinaryIO]
 
 
-def read_document(
-    file_version: FileVersion, extractor: TextExtractor, opener: Opener = open_document
+def _safe_entry_name(name: str) -> str | None:
+    """The entry path with `/` separators; `None` when absolute or holding `..`."""
+    normalised = name.replace("\\", "/")
+    if normalised.startswith("/") or _DRIVE.match(normalised):
+        return None
+    if ".." in normalised.split("/"):
+        return None
+    return normalised
+
+
+def _text_document(
+    base: Document, data: bytes, extractor: TextExtractor, entry: str | None
 ) -> Document:
-    """Open, detect the type and extract the text of one file version."""
-
-    def outcome(status: DocumentStatus, text: str = "") -> Document:
-        return Document(
-            file_version.source_key, file_version.file_name, file_version.type_label, status, text
-        )
-
-    try:
-        with opener(file_version.source_path) as handle:
-            data = handle.read()
-    except DocumentPathError, OSError:
-        return outcome("unreadable")
-    kind = detect_type(data)
-    if kind is None:
-        return outcome("unsupported")
+    """Detect the type of `data` and extract its text. A zip here is never unpacked."""
+    kind = detect_kind(data)
+    if kind is None or kind == "archive":
+        return replace(base, status="unsupported", entry=entry)
     try:
         text = extractor.extract(data, MIME_TYPES[kind]).strip()
     except TextExtractionError:
-        return outcome("unreadable")
-    return outcome("read", text) if text else outcome("empty")
+        return replace(base, status="unreadable", entry=entry)
+    if not text:
+        return replace(base, status="empty", entry=entry)
+    return replace(base, status="read", text=text, entry=entry)
 
 
-def read_documents(
+def _unpack(
+    archive: zipfile.ZipFile,
+    entries: Sequence[tuple[zipfile.ZipInfo, str]],
+    limits: Limits,
+    directory: Path,
+) -> list[tuple[str, Path | None, DocumentStatus | None]] | None:
+    """Copy each entry in chunks to `directory/<index>`, counting the bytes written.
+
+    Returns per entry its name, its written path, or a status when it was not written whole.
+    Returns `None` when the archive's written bytes exceed `max_unzipped_bytes`.
+    """
+    directory.mkdir()
+    written = 0
+    unpacked: list[tuple[str, Path | None, DocumentStatus | None]] = []
+    for index, (info, name) in enumerate(entries):
+        path = directory / str(index)
+        size = 0
+        status: DocumentStatus | None = None
+        try:
+            with archive.open(info) as source, path.open("wb") as sink:
+                while chunk := source.read(CHUNK_BYTES):
+                    if size + len(chunk) > limits.max_file_bytes:
+                        status = "rejected_file"
+                        break
+                    if written + len(chunk) > limits.max_unzipped_bytes:
+                        return None
+                    sink.write(chunk)
+                    size += len(chunk)
+                    written += len(chunk)
+        except _ENTRY_ERRORS:
+            status = "unreadable"
+        unpacked.append((name, None if status else path, status))
+    return unpacked
+
+
+def _read_archive(
+    base: Document, data: bytes, extractor: TextExtractor, limits: Limits, directory: Path
+) -> list[Document]:
+    """One document per file entry of a top-level archive, in entry path order."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            infos = sorted(archive.infolist(), key=lambda info: info.filename)
+            entries: list[tuple[zipfile.ZipInfo, str]] = []
+            for info in infos:
+                name = _safe_entry_name(info.filename)
+                if name is None:
+                    return [replace(base, status="rejected_archive")]
+                if not info.is_dir():
+                    entries.append((info, name))
+            if not entries:
+                return [replace(base, status="empty")]
+            unpacked = _unpack(archive, entries, limits, directory)
+    except zipfile.BadZipFile, OSError, ValueError:
+        return [replace(base, status="unreadable")]
+    if unpacked is None:
+        return [replace(base, status="rejected_archive")]
+    documents: list[Document] = []
+    for name, path, status in unpacked:
+        if path is None:
+            documents.append(replace(base, status=status or "unreadable", entry=name))
+            continue
+        try:
+            entry_data = path.read_bytes()
+        except OSError:
+            documents.append(replace(base, status="unreadable", entry=name))
+            continue
+        documents.append(_text_document(base, entry_data, extractor, name))
+    return documents
+
+
+def _read_file_version(
+    file_version: FileVersion,
+    extractor: TextExtractor,
+    limits: Limits,
+    opener: Opener,
+    directory: Path,
+) -> list[Document]:
+    base = Document(
+        file_version.source_key, file_version.file_name, file_version.type_label, "unreadable"
+    )
+    try:
+        with opener(file_version.source_path) as handle:
+            data = handle.read(limits.max_file_bytes + 1)
+    except DocumentPathError, OSError:
+        return [base]
+    if len(data) > limits.max_file_bytes:
+        return [replace(base, status="rejected_file")]
+    if detect_kind(data) == "archive":
+        return _read_archive(base, data, extractor, limits, directory)
+    return [_text_document(base, data, extractor, None)]
+
+
+def read_project_documents(
     file_versions: Sequence[FileVersion],
     extractor: TextExtractor,
+    limits: Limits,
     opener: Opener = open_document,
 ) -> list[Document]:
-    return [read_document(fv, extractor, opener) for fv in file_versions]
+    """The documents of a project's file versions, in their order, zip entries in path order.
+
+    Archives are unpacked under one temporary directory, deleted when this returns or raises.
+    """
+    with tempfile.TemporaryDirectory(prefix=TEMP_PREFIX) as temporary:
+        root = Path(temporary)
+        documents: list[Document] = []
+        for index, file_version in enumerate(file_versions):
+            documents.extend(
+                _read_file_version(file_version, extractor, limits, opener, root / str(index))
+            )
+        return documents
 
 
 def header(number: int, document: Document) -> str:
     name = document.file_name or document.file_version_key
+    if document.entry is not None:
+        name = f"{name} / {document.entry}"
     label = f" ({document.type_label})" if document.type_label else ""
     return f"=== Document {number}: {name}{label} ==="
 

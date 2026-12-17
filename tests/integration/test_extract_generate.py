@@ -9,6 +9,7 @@ is checked to be JSON lines sharing one `run_id` (E02-REQ-24).
 import hashlib
 import json
 import os
+import tempfile
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
@@ -17,6 +18,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from langchain_core.exceptions import (
+    ModelConnectionError,
+    ModelInvalidRequestError,
+    ModelNotFoundError,
+    ModelTimeoutError,
+)
 from sqlalchemy import URL, Engine, text
 from typer.testing import CliRunner
 
@@ -85,15 +92,15 @@ class Env:
         target.write_bytes(data)
         return path
 
-    def script(self, *responses: str, on_call: Any = None) -> ScriptedChatModel:
+    def script(self, *responses: str | Exception, on_call: Any = None) -> ScriptedChatModel:
         model = scripted(*responses)
         model.on_call = on_call
         self.model = model
         return model
 
-    def run(self) -> tuple[int, str, uuid.UUID]:
+    def run(self, *args: str) -> tuple[int, str, uuid.UUID]:
         """Run `coa extract generate`; check every stdout line is JSON with one `run_id`."""
-        result = CliRunner().invoke(cli.app, ["extract", "generate"])
+        result = CliRunner().invoke(cli.app, ["extract", "generate", *args])
         lines = result.stdout.splitlines()
         assert lines, result.output
         events = [json.loads(line) for line in lines]
@@ -775,3 +782,266 @@ def test_refresh_leaves_extraction_columns_untouched(env: Env) -> None:
     for column in EXTRACTION_COLUMNS:
         assert getattr(after, column) == getattr(extracted, column), column
     engine.dispose()
+
+
+# Story 2: zips, ILaaS failures, run cap, --retry-rejected and run counts
+
+COUNT_KEYS = {
+    "files_processed",
+    "projects_written",
+    "projects_rejected",
+    "projects_no_text",
+    "projects_pending",
+}
+
+
+def _project(env: Env, n: int, files: dict[str, bytes]) -> str:
+    """Project `oscar:project:<n>` named `P<n>`, one funding, one type 25 file per entry."""
+    key = f"oscar:project:{n}"
+    for path, data in files.items():
+        env.document(path, data)
+    steps: list[Any] = [
+        lambda c: add_project(c, SYSTEM, key, f"P{n}"),
+        lambda c: add_funding(c, SYSTEM, f"oscar:activity:{n}", key),
+    ]
+    for index, path in enumerate(files):
+        steps.append(
+            lambda c, index=index, path=path: add_file(
+                c, SYSTEM, f"oscar:contractdocument:{n}{index}", f"oscar:activity:{n}", path
+            )
+        )
+    env.seed(*steps)
+    return key
+
+
+def _projects(env: Env, count: int) -> list[str]:
+    return [_project(env, n, {f"p{n}/a.pdf": docs.pdf(f"P{n} text")}) for n in range(1, count + 1)]
+
+
+def _tree(root: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def _names(model: ScriptedChatModel) -> list[str]:
+    return [next(line for line in p.splitlines() if "- Project:" in line) for p in model.prompts()]
+
+
+# Verify E04-REQ-05, -06, AD-44: a type 25 zip holding a PDF and a DOCX
+def test_zip_entries_are_read_and_unpacked_outside_the_document_root(
+    env: Env, tmp_path: Path
+) -> None:
+    system_tmp = tmp_path / "system-tmp"
+    system_tmp.mkdir()
+    env.monkeypatch.setattr(tempfile, "tempdir", str(system_tmp))
+    archive = docs.zip_of(
+        {
+            "dossier/resume.pdf": docs.pdf("Zipped PDF text"),
+            "dossier/annexe.docx": docs.docx("Zipped DOCX text"),
+        }
+    )
+    _project(env, 1, {"2026/dossier.zip": archive})
+    before = _tree(env.root)
+    model = env.script(answer())
+
+    code, output, run_id = env.run()
+    assert code == 0, output
+    (prompt,) = model.prompts()
+    assert (
+        "=== Document 1: dossier.zip / dossier/annexe.docx (Dossier déposé) ===\n"
+        "Zipped DOCX text" in prompt
+    )
+    assert "=== Document 2: dossier.zip / dossier/resume.pdf (Dossier déposé) ===" in prompt
+    assert "Zipped PDF text" in prompt
+    record = env.record("oscar:project:1")
+    assert [(d["file_name"], d["entry"], d["status"]) for d in record["documents"]] == [
+        ("dossier.zip", "dossier/annexe.docx", "read"),
+        ("dossier.zip", "dossier/resume.pdf", "read"),
+    ]
+    assert list(system_tmp.iterdir()) == []
+    assert _tree(env.root) == before
+    assert env.run_row(run_id).counts["files_processed"] == 1
+
+
+# Verify E04-REQ-21, AD-41: ILaaS unavailable on the second project
+def test_connection_error_stops_the_run(env: Env) -> None:
+    first, second, third = _projects(env, 3)
+    model = env.script(answer(), ModelConnectionError(f"down {SECRET}"))
+
+    code, output, run_id = env.run()
+    assert code == 1, output
+    assert len(model.calls) == 2
+    assert "ilaas unavailable" in output
+    assert SECRET not in output
+    assert env.project(first).generated_description != {}
+    assert [a.project_key for a in env.attempts()] == [first]
+    assert env.project(second).extracted_at is None
+    assert not (env.output / SYSTEM / f"{second.replace(':', '_')}.json").exists()
+    run = env.run_row(run_id)
+    assert run.status == "failed"
+    assert run.error == "ModelUnavailable: ILaaS unavailable: ModelConnectionError"
+    assert run.counts == {
+        "files_processed": 2,
+        "projects_written": 1,
+        "projects_rejected": 0,
+        "projects_no_text": 0,
+        "projects_pending": 2,
+    }
+    assert (run.created, run.updated, run.deleted, run.restored) == (None, None, None, None)
+
+    # The next run starts again with the interrupted project.
+    model = env.script(answer(), answer())
+    code, output, _ = env.run()
+    assert code == 0, output
+    assert _names(model) == ["- Project: P2", "- Project: P3"]
+    assert third in {a.project_key for a in env.attempts()}
+
+
+# Verify E04-REQ-28, E04-REQ-27, AD-40: bad calls reject and the run goes on; retry
+def test_bad_calls_reject_then_retry_rejected_processes_them_again(env: Env) -> None:
+    a, b, c = _projects(env, 3)
+    env.script(
+        ModelTimeoutError(f"slow {SECRET}"), ModelInvalidRequestError(f"bad {SECRET}"), answer()
+    )
+    code, output, run_id = env.run()
+    assert code == 0, output
+    assert SECRET not in output
+    by_key = {row.project_key: row for row in env.attempts()}
+    assert by_key[a].status == "rejected"
+    assert by_key[a].reason == "model call timed out"
+    assert by_key[b].status == "rejected"
+    assert by_key[b].reason == "model call refused: invalid request (HTTP 400)"
+    assert by_key[c].status == "written"
+    assert not any(row.retried for row in by_key.values())
+    assert env.record(a)["reason"] == "model call timed out"
+    assert env.record(a)["llm_output"] is None
+    assert env.project(a).extracted_at is None
+    run = env.run_row(run_id)
+    assert run.status == "succeeded"
+    assert run.counts == {
+        "files_processed": 3,
+        "projects_written": 1,
+        "projects_rejected": 2,
+        "projects_no_text": 0,
+        "projects_pending": 0,
+    }
+
+    # Without --retry-rejected: no call for A or B.
+    model = env.script()
+    code, output, _ = env.run()
+    assert code == 0, output
+    assert model.calls == []
+    assert len(env.attempts()) == 3
+
+    # With --retry-rejected: A and B again, marked retried; C is not called.
+    model = env.script(answer(), answer())
+    code, output, run_id = env.run("--retry-rejected")
+    assert code == 0, output
+    assert _names(model) == ["- Project: P1", "- Project: P2"]
+    retried = env.attempts()[3:]
+    assert [(r.project_key, r.status, r.retried) for r in retried] == [
+        (a, "written", True),
+        (b, "written", True),
+    ]
+    assert env.run_row(run_id).counts["projects_written"] == 2
+
+    # Written now: --retry-rejected finds nothing.
+    model = env.script()
+    code, output, _ = env.run("--retry-rejected")
+    assert code == 0, output
+    assert model.calls == []
+
+
+# AD-40: a project rejected under an older work key is new work, not a retry
+def test_new_work_key_after_rejection_is_not_retried(env: Env) -> None:
+    (a,) = _projects(env, 1)
+    env.script(ModelTimeoutError("slow"))
+    assert env.run()[0] == 0
+    env.document("p1/b.pdf", docs.pdf("New text"))
+    env.seed(
+        lambda c: add_file(c, SYSTEM, "oscar:contractdocument:19", "oscar:activity:1", "p1/b.pdf")
+    )
+    env.script(answer())
+    code, output, _ = env.run("--retry-rejected")
+    assert code == 0, output
+    assert [(r.status, r.retried) for r in env.attempts(a)] == [
+        ("rejected", False),
+        ("written", False),
+    ]
+
+
+# Verify E04-REQ-22, AD-45: five pending projects, cap 2
+def test_run_cap_leaves_the_rest_for_the_next_run(env: Env) -> None:
+    env.monkeypatch.setenv("COA_EXTRACT_MAX_PROJECTS_PER_RUN", "2")
+    _projects(env, 5)
+    expected = [["P1", "P2"], ["P3", "P4"], ["P5"]]
+    for names, pending in zip(expected, (3, 1, 0), strict=True):
+        model = env.script(*[answer()] * len(names))
+        code, output, run_id = env.run()
+        assert code == 0, output
+        assert _names(model) == [f"- Project: {n}" for n in names]
+        counts = env.run_row(run_id).counts
+        assert counts["projects_written"] == len(names)
+        assert counts["projects_pending"] == pending
+    assert len(env.attempts()) == 5
+
+
+# AD-45: the cap counts rejected projects too
+def test_run_cap_counts_rejected_projects(env: Env) -> None:
+    env.monkeypatch.setenv("COA_EXTRACT_MAX_PROJECTS_PER_RUN", "1")
+    _projects(env, 2)
+    model = env.script(ModelTimeoutError("slow"))
+    code, output, run_id = env.run()
+    assert code == 0, output
+    assert len(model.calls) == 1
+    assert env.run_row(run_id).counts["projects_pending"] == 1
+
+
+# Verify E04-REQ-23 (SC-4), AD-24: written, rejected, no_text and a zip in one run
+def test_run_counts_hold_every_outcome(env: Env) -> None:
+    _project(env, 1, {"p1/a.pdf": docs.pdf("P1 text"), "p1/b.docx": docs.docx("P1 annex")})
+    _project(env, 2, {"p2/a.pdf": docs.pdf("P2 text")})
+    _project(env, 3, {"p3/scan.pdf": docs.png()})
+    _project(env, 4, {"p4/dossier.zip": docs.plain_zip("P4 zipped text")})
+    env.script(answer(), ModelTimeoutError("slow"), answer())
+    code, output, run_id = env.run()
+    assert code == 0, output
+    run = env.run_row(run_id)
+    assert set(run.counts) == COUNT_KEYS
+    assert run.counts == {
+        "files_processed": 5,
+        "projects_written": 2,
+        "projects_rejected": 1,
+        "projects_no_text": 1,
+        "projects_pending": 0,
+    }
+    assert (run.created, run.updated, run.deleted, run.restored) == (None, None, None, None)
+    assert "P4 zipped text" in env.model.prompts()[-1]  # type: ignore[union-attr]
+
+
+# AD-24: a run that fails before selection writes zero counts
+def test_failure_before_selection_writes_zero_counts(env: Env) -> None:
+    _projects(env, 1)
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("selection broke")
+
+    env.monkeypatch.setattr("coa.extraction.run.pending_projects", broken)
+    code, output, run_id = env.run()
+    assert code == 1, output
+    run = env.run_row(run_id)
+    assert run.status == "failed"
+    assert run.counts == dict.fromkeys(COUNT_KEYS, 0)
+
+
+# A model error that is neither a bad call nor unavailable fails the run without its body
+def test_unclassified_model_error_fails_the_run(env: Env) -> None:
+    _projects(env, 2)
+    env.script(ModelNotFoundError(f"no such model {SECRET}"))
+    code, output, run_id = env.run()
+    assert code == 1, output
+    assert "extract generate failed" in output
+    assert SECRET not in output
+    run = env.run_row(run_id)
+    assert run.error == "ModelCallFailed: model call failed: ModelNotFoundError"
+    assert run.counts["projects_pending"] == 2
+    assert env.attempts() == []

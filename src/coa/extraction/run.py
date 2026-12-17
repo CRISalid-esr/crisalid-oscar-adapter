@@ -1,12 +1,15 @@
 """`generate()`: the per-project loop of `coa extract generate`.
 
-For each pending project: read its documents, call the model once unless no document has
-text, validate the answer, write the record file, then write the database in one transaction
-(AD-47, AD-48). Any model call error, record file error or database error propagates, so the
-caller fails the run; the project in progress then has no attempt row.
+For each pending project, up to the run cap (AD-45): read its documents, call the model once
+unless no document has text, validate the answer, write the record file, then write the
+database in one transaction (AD-47, AD-48). A timed-out or refused call rejects the project
+and the run continues; an unavailable ILaaS raises `ModelUnavailable` (AD-46). That, any other
+model call error, a record file error or a database error propagates, so the caller fails the
+run; the project in progress then has no attempt row (AD-41). `RunCounts` is filled in place,
+so the caller writes it on success and on failure (AD-24).
 """
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -18,11 +21,21 @@ from coa.extraction.config import ExtractionConfig
 from coa.extraction.documents import (
     Document,
     KreuzbergExtractor,
+    Limits,
     TextExtractor,
     build_documents,
-    read_documents,
+    read_project_documents,
 )
-from coa.extraction.llm import LLMJsonError, StructuredLLM
+from coa.extraction.llm import (
+    LLMJsonError,
+    ModelCallFailed,
+    ModelUnavailable,
+    StructuredLLM,
+    bad_call_reason,
+    classify_call_error,
+    describe_call_error,
+    is_call_error,
+)
 from coa.extraction.records import AttemptStatus, build_attempt, record_path, write_record
 from coa.extraction.response import ResponseRejected, ValidResponse, validate_response
 from coa.extraction.settings import ExtractionSettings
@@ -33,6 +46,22 @@ from coa.extraction.work import (
     record_failure,
     write_extraction,
 )
+
+
+@dataclass
+class RunCounts:
+    """`run.counts` of `coa extract generate` (AD-24)."""
+
+    files_processed: int = 0
+    """File versions whose reading started, a zip as one, the interrupted project included."""
+    projects_written: int = 0
+    projects_rejected: int = 0
+    projects_no_text: int = 0
+    projects_pending: int = 0
+    """Selected projects not finished: capped, never started, or interrupted."""
+
+    def as_dict(self) -> dict[str, int]:
+        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -49,8 +78,9 @@ def _extract(
     config: ExtractionConfig,
     llm: StructuredLLM,
     extractor: TextExtractor,
+    limits: Limits,
 ) -> Outcome:
-    documents = read_documents(project.file_versions, extractor)
+    documents = read_project_documents(project.file_versions, extractor, limits)
     value, documents = build_documents(documents, config.max_input_chars)
     if not value:
         return Outcome("no_text", documents, reason="no document yields text")
@@ -59,6 +89,15 @@ def _extract(
         answer = llm.json(prompt)
     except LLMJsonError as error:
         return Outcome("rejected", documents, reason=str(error), llm_output=error.answer)
+    except Exception as error:
+        kind = classify_call_error(error)
+        if kind == "bad_call":
+            return Outcome("rejected", documents, reason=bad_call_reason(error))
+        if kind == "unavailable":
+            raise ModelUnavailable(f"ILaaS unavailable: {describe_call_error(error)}") from None
+        if is_call_error(error):
+            raise ModelCallFailed(f"model call failed: {describe_call_error(error)}") from None
+        raise
     try:
         valid = validate_response(
             answer.data, config.generated_languages, config.generated_max_chars
@@ -75,24 +114,48 @@ def generate(
     chat_model: BaseChatModel,
     run_id: UUID,
     log: Any,
+    counts: RunCounts,
     extractor: TextExtractor | None = None,
+    retry_rejected: bool = False,
 ) -> int:
-    """Process every pending project; return how many got an attempt row."""
+    """Process pending projects up to the run cap; return how many got an attempt row.
+
+    `counts` is updated as the run goes, so it holds the outcome when this raises.
+    """
     extractor = extractor or KreuzbergExtractor()
     llm = StructuredLLM(chat_model, retries=config.json_retries)
+    limits = Limits(settings.extract_max_file_bytes, settings.extract_max_unzipped_bytes)
     with engine.connect() as conn:
         pending = pending_projects(
             conn,
             settings.source_system,
             settings.extract_document_types,
             config.config_version,
+            retry_rejected=retry_rejected,
         )
-    log.info("extraction planned", projects_pending=len(pending))
+    selected = pending[: settings.extract_max_projects_per_run]
+    counts.projects_pending = len(pending)
+    log.info(
+        "extraction planned",
+        projects_pending=len(pending),
+        projects_this_run=len(selected),
+        projects_retried=sum(1 for p in pending if p.retried),
+    )
 
     processed = 0
-    for project in pending:
-        if _process(engine, settings, config, llm, extractor, project, run_id, log):
-            processed += 1
+    for project in selected:
+        counts.files_processed += len(project.file_versions)
+        status = _process(engine, settings, config, llm, extractor, limits, project, run_id, log)
+        counts.projects_pending -= 1
+        if status is None:
+            continue
+        processed += 1
+        if status == "written":
+            counts.projects_written += 1
+        elif status == "rejected":
+            counts.projects_rejected += 1
+        else:
+            counts.projects_no_text += 1
     return processed
 
 
@@ -102,12 +165,14 @@ def _process(
     config: ExtractionConfig,
     llm: StructuredLLM,
     extractor: TextExtractor,
+    limits: Limits,
     project: PendingProject,
     run_id: UUID,
     log: Any,
-) -> bool:
+) -> AttemptStatus | None:
+    """The attempt status, or `None` when the project was deleted during the run."""
     plog = log.bind(project_key=project.source_key)
-    outcome = _extract(project, config, llm, extractor)
+    outcome = _extract(project, config, llm, extractor, limits)
     extracted_at = datetime.now(UTC)
     result = None
     truncated: tuple[str, ...] = ()
@@ -151,16 +216,17 @@ def _process(
         if not done:
             transaction.rollback()
             plog.info("project skipped", reason="project deleted during the run")
-            return False
+            return None
 
     plog.info(
         f"project {outcome.status}",
         status=outcome.status,
         reason=outcome.reason,
+        retried=project.retried,
         documents={
             status: sum(1 for d in outcome.documents if d.status == status)
             for status in sorted({d.status for d in outcome.documents})
         },
         truncated_generated=list(truncated),
     )
-    return True
+    return outcome.status

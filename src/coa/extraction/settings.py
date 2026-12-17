@@ -62,6 +62,15 @@ class ExtractionSettings(BaseSettings):
     extract_output_dir: Path
     """Directory of the record files; outside the repository clone (INV-4)."""
 
+    extract_max_projects_per_run: int = Field(default=50, ge=1)
+    """Run cap: the most projects one run starts, whatever their outcome (AD-45)."""
+
+    extract_max_file_bytes: int = Field(default=100 * 1024 * 1024, ge=1)
+    """Cap on one document's bytes, zip entries included (AD-44)."""
+
+    extract_max_unzipped_bytes: int = Field(default=200 * 1024 * 1024, ge=1)
+    """Cap on the bytes written while unpacking one archive (AD-44)."""
+
     @field_validator("extract_document_types", mode="before")
     @classmethod
     def _split_types(cls, value: Any) -> Any:

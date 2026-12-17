@@ -258,6 +258,7 @@ dependencies = [
 dev = [
     { name = "coa-paris1" },
     { name = "coa-stub" },
+    { name = "httpx2" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
@@ -285,6 +286,7 @@ requires-dist = [
 dev = [
     { name = "coa-paris1", editable = "institutions/paris1" },
     { name = "coa-stub", editable = "tests/plugins/stub" },
+    { name = "httpx2", specifier = "~=2.18.1" },
     { name = "mypy", specifier = "~=2.4.1" },
     { name = "pytest", specifier = "~=9.2.0" },
     { name = "ruff", specifier = "~=0.17.6" },
