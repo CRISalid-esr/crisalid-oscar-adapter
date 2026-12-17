@@ -1,11 +1,16 @@
 """The `coa` command line (AD-5).
 
-Exit codes: 0 success, or skipped because another `coa refresh` holds the lock; 1 refresh
-failed (plugin error, invalid snapshot, delete guard, write error, target unreachable);
-2 configuration error (missing or invalid setting, unknown plugin).
+`coa refresh` exit codes: 0 success, or skipped because another `coa refresh` holds the lock;
+1 refresh failed (plugin error, invalid snapshot, delete guard, write error, target
+unreachable); 2 configuration error (missing or invalid setting, unknown plugin).
 
-Every log line is one JSON object on stdout carrying the run's `run_id` (E02-REQ-24). A
-refresh holds an advisory lock on one dedicated connection (AD-25) and records itself in
+`coa extract generate` exit codes: 0 success, or skipped because another `coa extract
+generate` holds the lock; 1 failed (model call error, record file or database error, target
+unreachable); 2 configuration error (missing or invalid setting, invalid prompt template),
+before any database connection or model call.
+
+Every log line is one JSON object on stdout carrying the run's `run_id` (E02-REQ-24). Each
+command holds its own advisory lock on one dedicated connection (AD-25) and records itself in
 `coa_internal.run`, in short transactions of its own (AD-24).
 """
 
@@ -43,7 +48,13 @@ REFRESH_COMMAND: Final = "refresh"
 REFRESH_LOCK_KEY: Final = 7165052435824993906
 """Advisory lock key of `coa refresh`: `b"coa:refr"` as a big-endian integer (AD-25)."""
 
+EXTRACT_GENERATE_COMMAND: Final = "extract generate"
+EXTRACT_LOCK_KEY: Final = 7165052435608138855
+"""Advisory lock key of `coa extract generate`: `b"coa:extg"` as a big-endian integer."""
+
 app = typer.Typer(name="coa", help="crisalid-oscar-adapter commands.", add_completion=False)
+extract_app = typer.Typer(name="extract", help="LLM extraction of the project description.")
+app.add_typer(extract_app)
 
 
 class RefreshSettings(BaseSettings):
@@ -140,7 +151,8 @@ class _RunRow:
 
     engine: Engine
     id: UUID
-    institution: str
+    command: str
+    institution: str | None
     source_system: str
     log: Any
 
@@ -155,7 +167,7 @@ class _RunRow:
     def _insert(self, status: str, **values: Any) -> Executable:
         return run_table.insert().values(
             id=self.id,
-            command=REFRESH_COMMAND,
+            command=self.command,
             institution=self.institution,
             source_system=self.source_system,
             started_at=func.now(),
@@ -167,10 +179,10 @@ class _RunRow:
         self._write([self._insert("skipped", ended_at=func.now())])
 
     def start(self) -> None:
-        """Mark older running refresh rows abandoned, then insert this run as running."""
+        """Mark older running rows of this command abandoned, then insert this run as running."""
         abandon = (
             run_table.update()
-            .where(run_table.c.command == REFRESH_COMMAND, run_table.c.status == "running")
+            .where(run_table.c.command == self.command, run_table.c.status == "running")
             .values(status="abandoned")
         )
         self._write([abandon, self._insert("running")])
@@ -233,7 +245,7 @@ def refresh() -> None:
         engine = create_engine(target_settings.target_database_url, poolclass=NullPool)
     except SQLAlchemyError as error:
         _database_error(log, error, {})
-    row = _RunRow(engine, run_id, institution, sync_settings.source_system, log)
+    row = _RunRow(engine, run_id, REFRESH_COMMAND, institution, sync_settings.source_system, log)
     try:
         try:
             lock = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
@@ -243,7 +255,7 @@ def refresh() -> None:
             )
             raise typer.Exit(EXIT_FAILED) from None
         try:
-            if not _try_lock(lock, log):
+            if not _try_lock(lock, REFRESH_LOCK_KEY, log):
                 row.skip()
                 log.info("refresh skipped", reason="another coa refresh holds the lock")
                 return
@@ -251,24 +263,24 @@ def refresh() -> None:
                 row.start()
                 _refresh_locked(factory, oscar_settings, sync_settings, engine, row, log)
             finally:
-                _unlock(lock, log)
+                _unlock(lock, REFRESH_LOCK_KEY, log)
         finally:
             lock.close()
     finally:
         engine.dispose()
 
 
-def _try_lock(lock: Connection, log: Any) -> bool:
+def _try_lock(lock: Connection, key: int, log: Any) -> bool:
     try:
-        return bool(lock.scalar(select(func.pg_try_advisory_lock(REFRESH_LOCK_KEY))))
+        return bool(lock.scalar(select(func.pg_try_advisory_lock(key))))
     except SQLAlchemyError as error:
         _database_error(log, error, {})
 
 
-def _unlock(lock: Connection, log: Any) -> None:
+def _unlock(lock: Connection, key: int, log: Any) -> None:
     """Release the lock; closing the connection releases it too, so a failure only warns."""
     try:
-        lock.scalar(select(func.pg_advisory_unlock(REFRESH_LOCK_KEY)))
+        lock.scalar(select(func.pg_advisory_unlock(key)))
     except SQLAlchemyError as error:
         log.warning(
             "lock release failed", error_class=type(error).__name__, message=_message(error)
@@ -344,3 +356,86 @@ def _refresh_locked(
 
     row.finish("succeeded", counts)
     log.info("refresh succeeded", applied=_counts(counts))
+
+
+@extract_app.command("generate")
+def extract_generate() -> None:
+    """Extract the descriptions of pending projects from their documents and write them."""
+    # Imported here, so `coa refresh` loads neither coa.extraction nor the LLM client (INV-10).
+    from coa.extraction import llm as extraction_llm
+    from coa.extraction.config import TemplateError, load_config
+    from coa.extraction.run import generate
+    from coa.extraction.settings import ExtractionSettings, LLMSettings
+
+    run_id = uuid4()
+    _configure_logging()
+    clear_contextvars()
+    bind_contextvars(run_id=str(run_id))
+    log = structlog.get_logger("coa.extract")
+
+    problems: list[str] = []
+    settings = _read_settings(ExtractionSettings, problems, log)
+    llm_settings = _read_settings(LLMSettings, problems, log)
+    if settings is None or llm_settings is None:
+        log.error("configuration error", settings=problems)
+        raise typer.Exit(EXIT_CONFIGURATION)
+    log = log.bind(source_system=settings.source_system)
+    try:
+        config = load_config(settings, llm_settings)
+    except TemplateError as error:
+        log.error("configuration error", problem=str(error))
+        raise typer.Exit(EXIT_CONFIGURATION) from None
+    try:
+        chat_model = extraction_llm.build_chat_model(llm_settings)
+    except Exception as error:
+        log.error("configuration error", error_class=type(error).__name__, problem=str(error))
+        raise typer.Exit(EXIT_CONFIGURATION) from None
+
+    try:
+        engine = create_engine(settings.target_database_url, poolclass=NullPool)
+    except SQLAlchemyError as error:
+        _database_error(log, error, {})
+    row = _RunRow(engine, run_id, EXTRACT_GENERATE_COMMAND, None, settings.source_system, log)
+    try:
+        try:
+            lock = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+        except SQLAlchemyError as error:
+            log.error(
+                "target unreachable", error_class=type(error).__name__, message=_message(error)
+            )
+            raise typer.Exit(EXIT_FAILED) from None
+        try:
+            if not _try_lock(lock, EXTRACT_LOCK_KEY, log):
+                row.skip()
+                log.info(
+                    "extract generate skipped",
+                    reason="another coa extract generate holds the lock",
+                )
+                return
+            try:
+                row.start()
+                log.info(
+                    "extract generate started",
+                    model=config.model,
+                    prompt_version=config.prompt_version,
+                    config_version=config.config_version,
+                )
+                try:
+                    processed = generate(engine, settings, config, chat_model, run_id, log)
+                except Exception as error:
+                    event = (
+                        "database error"
+                        if isinstance(error, SQLAlchemyError)
+                        else "extract generate failed"
+                    )
+                    log.error(event, error_class=type(error).__name__, message=_message(error))
+                    row.finish("failed", {}, error)
+                    raise typer.Exit(EXIT_FAILED) from None
+                row.finish("succeeded", {})
+                log.info("extract generate succeeded", projects_processed=processed)
+            finally:
+                _unlock(lock, EXTRACT_LOCK_KEY, log)
+        finally:
+            lock.close()
+    finally:
+        engine.dispose()

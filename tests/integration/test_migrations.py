@@ -48,7 +48,7 @@ def test_upgrade_head_creates_schemas_meta_and_version_table(migrated: TargetDat
     engine = migrated.owner_engine()
     with engine.connect() as conn:
         version = conn.execute(text("select version_num from coa_internal.alembic_version"))
-        assert version.scalar_one() == "0004"
+        assert version.scalar_one() == "0005"
         assert conn.execute(text("select count(*) from coa.coa_meta")).scalar_one() == 1
     engine.dispose()
 

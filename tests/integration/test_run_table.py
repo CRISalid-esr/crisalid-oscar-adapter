@@ -97,7 +97,7 @@ def test_downgrade_to_0003_drops_run_table(target_db: TargetDatabase) -> None:
     engine = target_db.owner_engine()
     assert not _exists(engine, "coa_internal.run")
     assert _coa_tables(engine) == {"coa_meta", *(t.name for t in TARGET_TABLES)}
-    assert _model_version(engine) == TARGET_MODEL_VERSION
+    assert _model_version(engine) == "0.1.0"  # 0004 left it as 0003 wrote it; 0005 restores it
     with engine.connect() as conn:
         head = conn.execute(text("select version_num from coa_internal.alembic_version"))
         assert head.scalar_one() == "0003"
