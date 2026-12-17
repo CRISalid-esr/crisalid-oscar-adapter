@@ -5,9 +5,10 @@
 unreachable); 2 configuration error (missing or invalid setting, unknown plugin).
 
 `coa extract generate` exit codes: 0 success, or skipped because another `coa extract
-generate` holds the lock; 1 failed (model call error, record file or database error, target
-unreachable); 2 configuration error (missing or invalid setting, invalid prompt template),
-before any database connection or model call.
+generate` holds the lock; 1 failed (ILaaS unavailable, other model call error, record file or
+database error, target unreachable); 2 configuration error (missing or invalid setting,
+invalid prompt template), before any database connection or model call. A timed-out or
+refused model call rejects its project and the run goes on.
 
 Every log line is one JSON object on stdout carrying the run's `run_id` (E02-REQ-24). Each
 command holds its own advisory lock on one dedicated connection (AD-25) and records itself in
@@ -188,14 +189,24 @@ class _RunRow:
         self._write([abandon, self._insert("running")])
 
     def finish(
-        self, status: _Status, applied: RefreshCounts, error: BaseException | None = None
+        self,
+        status: _Status,
+        applied: RefreshCounts,
+        error: BaseException | None = None,
+        counts: dict[str, int] | None = None,
     ) -> None:
-        """Set the outcome. Totals and `counts` stay null and `{}` when nothing was applied."""
+        """Set the outcome. Totals and `counts` stay null and `{}` when nothing was applied.
+
+        `counts`, when given, is written as `run.counts` as it is, and the totals stay null
+        (`coa extract generate`, AD-24).
+        """
         values: dict[str, Any] = {
             "status": status,
             "ended_at": func.now(),
             "error": None if error is None else _error_text(error),
         }
+        if counts is not None:
+            values["counts"] = counts
         if applied:
             values |= {
                 "counts": _counts(applied),
@@ -359,12 +370,18 @@ def _refresh_locked(
 
 
 @extract_app.command("generate")
-def extract_generate() -> None:
+def extract_generate(
+    retry_rejected: bool = typer.Option(
+        False,
+        "--retry-rejected",
+        help="Also process projects whose latest attempt is rejected at their current work key.",
+    ),
+) -> None:
     """Extract the descriptions of pending projects from their documents and write them."""
     # Imported here, so `coa refresh` loads neither coa.extraction nor the LLM client (INV-10).
     from coa.extraction import llm as extraction_llm
     from coa.extraction.config import TemplateError, load_config
-    from coa.extraction.run import generate
+    from coa.extraction.run import RunCounts, generate
     from coa.extraction.settings import ExtractionSettings, LLMSettings
 
     run_id = uuid4()
@@ -419,20 +436,41 @@ def extract_generate() -> None:
                     model=config.model,
                     prompt_version=config.prompt_version,
                     config_version=config.config_version,
+                    retry_rejected=retry_rejected,
                 )
+                counts = RunCounts()
                 try:
-                    processed = generate(engine, settings, config, chat_model, run_id, log)
-                except Exception as error:
-                    event = (
-                        "database error"
-                        if isinstance(error, SQLAlchemyError)
-                        else "extract generate failed"
+                    processed = generate(
+                        engine,
+                        settings,
+                        config,
+                        chat_model,
+                        run_id,
+                        log,
+                        counts,
+                        retry_rejected=retry_rejected,
                     )
-                    log.error(event, error_class=type(error).__name__, message=_message(error))
-                    row.finish("failed", {}, error)
+                except Exception as error:
+                    if isinstance(error, extraction_llm.ModelUnavailable):
+                        event = "ilaas unavailable"
+                    elif isinstance(error, SQLAlchemyError):
+                        event = "database error"
+                    else:
+                        event = "extract generate failed"
+                    log.error(
+                        event,
+                        error_class=type(error).__name__,
+                        message=_message(error),
+                        counts=counts.as_dict(),
+                    )
+                    row.finish("failed", {}, error, counts=counts.as_dict())
                     raise typer.Exit(EXIT_FAILED) from None
-                row.finish("succeeded", {})
-                log.info("extract generate succeeded", projects_processed=processed)
+                row.finish("succeeded", {}, counts=counts.as_dict())
+                log.info(
+                    "extract generate succeeded",
+                    projects_processed=processed,
+                    counts=counts.as_dict(),
+                )
             finally:
                 _unlock(lock, EXTRACT_LOCK_KEY, log)
         finally:

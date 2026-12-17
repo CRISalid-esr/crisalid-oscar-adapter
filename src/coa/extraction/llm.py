@@ -3,13 +3,27 @@
 One system message and one human message holding the rendered template, synchronous
 `invoke`, lenient JSON parsing and a correction message when an answer holds no JSON object.
 No provider structured-output feature is used.
+
+Model call errors are classified through `langchain_core.exceptions`, onto which
+`langchain-openai` maps the client's errors, so COA imports no `openai` module (AD-46).
 """
 
 import json
 import re
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, Literal
 
+from langchain_core.exceptions import (
+    ContextOverflowError,
+    ModelAPIError,
+    ModelAuthenticationError,
+    ModelConnectionError,
+    ModelError,
+    ModelInvalidRequestError,
+    ModelPermissionDeniedError,
+    ModelRateLimitError,
+    ModelTimeoutError,
+)
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -93,3 +107,60 @@ class StructuredLLM:
             except LLMJsonError:
                 messages = [*messages[:2], answer, HumanMessage(CORRECTION)]
         raise LLMJsonError(f"no JSON object in the answer after {self.retries + 1} calls", text)
+
+
+type CallErrorClass = Literal["unavailable", "bad_call"]
+
+_UNAVAILABLE: Final = (
+    ModelConnectionError,
+    ModelAuthenticationError,
+    ModelPermissionDeniedError,
+    ModelRateLimitError,
+    ModelAPIError,
+)
+"""Connection error, HTTP 401, 403, 429 and 5xx, after the client's own retries."""
+
+
+def classify_call_error(error: BaseException) -> CallErrorClass | None:
+    """`bad_call` for a timeout or HTTP 400, `unavailable` per AD-46, else `None`.
+
+    `None` means the error is neither: it propagates and fails the run.
+    """
+    if isinstance(error, ModelTimeoutError | ModelInvalidRequestError | ContextOverflowError):
+        return "bad_call"
+    if isinstance(error, _UNAVAILABLE):
+        return "unavailable"
+    return None
+
+
+def bad_call_reason(error: BaseException) -> str:
+    """The rejection reason of a bad call; never the response body."""
+    if isinstance(error, ModelTimeoutError):
+        return "model call timed out"
+    if isinstance(error, ContextOverflowError):
+        return "model call refused: context too long"
+    return "model call refused: invalid request (HTTP 400)"
+
+
+def _status_code(error: BaseException) -> int | None:
+    status = getattr(error, "status_code", None)
+    return status if isinstance(status, int) else None
+
+
+def is_call_error(error: BaseException) -> bool:
+    """A model client error, whose message may hold the HTTP response body."""
+    return isinstance(error, ModelError) or _status_code(error) is not None
+
+
+def describe_call_error(error: BaseException) -> str:
+    """The error class and HTTP status, without the message, which may hold the body."""
+    status = _status_code(error)
+    return type(error).__name__ + ("" if status is None else f" (HTTP {status})")
+
+
+class ModelCallFailed(Exception):
+    """A model call error that fails the run. The message holds no response body."""
+
+
+class ModelUnavailable(ModelCallFailed):
+    """ILaaS is unavailable (AD-46): the run stops as `failed`."""

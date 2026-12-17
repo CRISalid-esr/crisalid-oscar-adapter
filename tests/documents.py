@@ -117,3 +117,19 @@ def plain_zip(text: str) -> bytes:
 def png() -> bytes:
     """The PNG signature and a header chunk: an image, no text."""
     return b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00" * 17
+
+
+def zip_of(entries: dict[str, bytes], compression: int = zipfile.ZIP_STORED) -> bytes:
+    """A zip holding `entries` (name to bytes) as given, unsafe names included."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=compression) as archive:
+        for name, content in entries.items():
+            archive.writestr(zipfile.ZipInfo(name), content, compress_type=compression)
+    return buffer.getvalue()
+
+
+def zip_bomb(size: int, entries: int = 1) -> bytes:
+    """A small deflated zip whose `entries` entries each unpack to `size` zero bytes."""
+    return zip_of(
+        {f"bomb/{n}.bin": b"\0" * size for n in range(entries)}, compression=zipfile.ZIP_DEFLATED
+    )

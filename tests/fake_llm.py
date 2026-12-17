@@ -1,7 +1,7 @@
 """A scripted chat model for offline tests (pattern of crisalid-agents `tests/fake_llm.py`).
 
-Each call returns the next scripted answer and records the messages it received. No test
-calls ILaaS.
+Each call returns the next scripted answer, or raises it when it is an exception, and records
+the messages it received. No test calls ILaaS.
 """
 
 from collections.abc import Callable
@@ -15,7 +15,7 @@ from pydantic import Field
 
 
 class ScriptedChatModel(BaseChatModel):
-    responses: list[str]
+    responses: list[str | Exception]
     calls: list[list[BaseMessage]] = Field(default_factory=list)
     on_call: Callable[[], None] | None = None
     """Runs before each answer, for example to change the database mid-run."""
@@ -37,7 +37,10 @@ class ScriptedChatModel(BaseChatModel):
         index = len(self.calls) - 1
         if index >= len(self.responses):
             raise AssertionError(f"ScriptedChatModel: no scripted answer for call #{index + 1}")
-        message = AIMessage(content=self.responses[index])
+        response = self.responses[index]
+        if isinstance(response, Exception):
+            raise response
+        message = AIMessage(content=response)
         return ChatResult(generations=[ChatGeneration(message=message)])
 
     def prompts(self) -> list[str]:
@@ -45,5 +48,5 @@ class ScriptedChatModel(BaseChatModel):
         return [str(call[1].content) for call in self.calls]
 
 
-def scripted(*responses: str) -> ScriptedChatModel:
+def scripted(*responses: str | Exception) -> ScriptedChatModel:
     return ScriptedChatModel(responses=list(responses))

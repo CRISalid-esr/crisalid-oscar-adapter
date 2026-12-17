@@ -32,6 +32,8 @@ class PendingProject:
     file_version_keys: tuple[str, ...]
     """The sorted set the work key hashes."""
     work_key: str
+    retried: bool = False
+    """True when only `--retry-rejected` made the project pending (AD-40)."""
 
 
 def _in_scope(conn: Connection, source_system: str, document_types: Sequence[str]) -> list[Any]:
@@ -79,9 +81,14 @@ def _in_scope(conn: Connection, source_system: str, document_types: Sequence[str
     return list(conn.execute(query))
 
 
-def _latest_work_keys(conn: Connection, source_system: str) -> dict[str, str]:
+def _latest_attempts(conn: Connection, source_system: str) -> dict[str, tuple[str, str]]:
+    """Per project, the work key and status of its latest attempt."""
     query = (
-        select(extraction_attempt.c.project_key, extraction_attempt.c.work_key)
+        select(
+            extraction_attempt.c.project_key,
+            extraction_attempt.c.work_key,
+            extraction_attempt.c.status,
+        )
         .where(extraction_attempt.c.source_system == source_system)
         .order_by(
             extraction_attempt.c.project_key,
@@ -90,28 +97,37 @@ def _latest_work_keys(conn: Connection, source_system: str) -> dict[str, str]:
         )
         .ext(distinct_on(extraction_attempt.c.project_key))
     )
-    return {row.project_key: row.work_key for row in conn.execute(query)}
+    return {row.project_key: (row.work_key, row.status) for row in conn.execute(query)}
 
 
 def pending_projects(
-    conn: Connection, source_system: str, document_types: Sequence[str], config_version: str
+    conn: Connection,
+    source_system: str,
+    document_types: Sequence[str],
+    config_version: str,
+    retry_rejected: bool = False,
 ) -> list[PendingProject]:
     """Projects whose work key differs from their latest attempt's, or with no attempt.
 
-    Projects never extracted come first, then by `source_key`. A project with no live
-    in-scope file version has no work.
+    WHERE `retry_rejected`, a project whose latest attempt is `rejected` at its current work
+    key is pending too, marked `retried` (AD-40). Projects never extracted come first, then
+    by `source_key`. A project with no live in-scope file version has no work.
     """
     grouped: dict[str, list[Any]] = {}
     for row in _in_scope(conn, source_system, document_types):
         grouped.setdefault(row.project_key, []).append(row)
-    latest = _latest_work_keys(conn, source_system)
+    latest = _latest_attempts(conn, source_system)
 
     pending: list[PendingProject] = []
     for key, rows in grouped.items():
         keys = tuple(sorted(row.source_key for row in rows))
         current = work_key(config_version, keys)
-        if latest.get(key) == current:
-            continue
+        retried = False
+        last = latest.get(key)
+        if last is not None and last[0] == current:
+            if not (retry_rejected and last[1] == "rejected"):
+                continue
+            retried = True
         first = rows[0]
         pending.append(
             PendingProject(
@@ -131,6 +147,7 @@ def pending_projects(
                 ),
                 file_version_keys=keys,
                 work_key=current,
+                retried=retried,
             )
         )
     pending.sort(key=lambda p: (not p.never_extracted, p.source_key))
@@ -158,6 +175,7 @@ def _insert_attempt(
             config_version=attempt.config_version,
             file_version_keys=list(attempt.project.file_version_keys),
             status=status,
+            retried=attempt.project.retried,
             reason=reason,
             run_id=attempt.run_id,
         )

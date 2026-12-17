@@ -575,3 +575,13 @@ def test_refresh_imports_no_extraction_code() -> None:
         "assert not loaded, loaded"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+# INV-10: coa refresh succeeds while ILaaS is unreachable
+def test_refresh_succeeds_with_ilaas_unreachable(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COA_LLM_API_BASE", "http://127.0.0.1:1/v1")
+    monkeypatch.setenv("COA_LLM_API_KEY", "test-key")
+    monkeypatch.setenv("COA_LLM_MODEL", "test-model")
+    code, output, run_id = _run()
+    assert code == 0, output
+    assert env.run(run_id).status == "succeeded"
