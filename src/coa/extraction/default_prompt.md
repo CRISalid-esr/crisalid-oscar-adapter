@@ -11,9 +11,10 @@ the project, each as one text per language.
 1. `public_description`: a description, summary or abstract of the project that the
    documents mark as public. Copy it word for word, in each language the documents give it
    in. Do not translate it and do not rewrite it.
-2. `internal_description`: a description or summary of the project whose public status the
-   documents leave unclear. Copy it word for word, in each language the documents give it
-   in. Do not translate it and do not rewrite it.
+2. `internal_description`: a description or summary of the project that the documents do
+   not mark as public, whether they mark it as confidential or internal or leave its status
+   unclear. Copy it word for word, in each language the documents give it in. Do not
+   translate it and do not rewrite it.
 3. `generated_description`: your own summary of the scientific content of the project,
    written from all the documents, in each of these languages: $generated_languages. Each
    summary has at most $generated_max_chars characters.
@@ -30,8 +31,9 @@ put it in `internal_description`.
 
 - Budgets, amounts, salaries, personal data, contact details and administrative details.
 - Text that does not describe the project's scientific content.
-- A language in `public_description` or `internal_description` that the documents do not
-  hold. Return `{}` when the documents hold no such passage.
+- In `public_description` and `internal_description`, any language the documents do not
+  give that passage in: copy each passage only in the languages it appears in, and never
+  translate it. Return `{}` for a field when the documents hold no such passage.
 - If the documents hold both a public and an internal description, return both.
 
 ## Answer
