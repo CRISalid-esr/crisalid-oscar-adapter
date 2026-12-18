@@ -27,7 +27,7 @@ The brief sets binary success criteria with no numeric bounds; IDs are kept verb
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Children |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| SC-1 | First institution's in-scope projects visible in the graph | No import path | Paris 1 in-scope projects visible in the graph through CDB | Not set (brief) | Not set (brief) | CDB import run against the Paris 1 intermediate database | E01, E03 |
+| SC-1 | First institution's in-scope projects visible in the graph | No import path | Paris 1 in-scope projects visible in the graph through CDB | Not set (brief) | Not set (brief) | CDB import run against the Paris 1 intermediate database | E01, E03, E05 |
 | SC-2 | Configurable freshness | None | Creations, updates and deletions reach the intermediate database at the next refresh, at the interval the institution sets | Not set (brief) | Not set (brief) | Run table counts per `coa refresh` (spine) | E02, E03 |
 | SC-3 | Nothing institution-specific in the common code | None | Stub second institution plugin runs in CI; review finds no institution convention in `coa` | Not set (brief) | Not set (brief) | CI job on every change | E02, E03 |
 | SC-4 | Scientific descriptions extracted | Oscar descriptions often empty or very short | Every in-scope project with a readable configured-type file gets a generated description, plus public and internal ones where its documents hold them, whatever its Oscar description | Not set (brief) | Not set (brief) | Run table counts per `coa extract generate` (spine) | E04 |
@@ -42,6 +42,7 @@ IDs and handles are taken verbatim from the spine's Capability map.
 | E02 | Oscar reading and refresh: read-only Oscar model, plugin interface and loader, Typer CLI, snapshot comparison, soft deletes, run locks, run table, test-only stub plugin | epic-oscar-reading-and-refresh | SC-2, SC-3 |
 | E03 | Paris 1 and proof of no institution logic: Paris 1 plugin, stub second institution run in CI | epic-paris1-plugin | SC-1, SC-2, SC-3 |
 | E04 | LLM extraction: `coa extract generate` for the project description in three variants (public, internal, generated), each per language, written to the target tables without human review | epic-llm-extraction | SC-4 |
+| E05 | Acceptance fixes: structure role names, principal investigators as funding requesters, people from activities only, versioned anonymised target-model document; model 0.3.0 | epic-acceptance-fixes | SC-1 |
 
 ## Invariants
 
@@ -84,3 +85,4 @@ IDs and handles are taken verbatim from the spine's Capability map.
 
 - Assumption: SC-4 is measured on file versions of the types in `COA_EXTRACT_DOCUMENT_TYPES` (Paris 1: type 25), after `coa extract generate`.
 - Parked: fields beyond the project description (brief OQ-5), after v1.
+- Decision (2026-12-18): The initiative acceptance test (docs/initiative-1-acceptance.md) raised three findings; a new epic E05 fixes them rather than reopening the done E01 and E03.
