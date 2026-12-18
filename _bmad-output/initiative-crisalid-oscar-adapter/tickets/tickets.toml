@@ -34,3 +34,12 @@ description = "coa extract generate turns each project's attached documents into
 covers = ["E04"]
 okrs = ["SC-4"]
 after = [{ epic = 2, needs = "file version records and read-only Oscar file access" }, { epic = 3, needs = "Paris 1 file versions of type 25 from a real Paris 1 refresh (story 3.2) for the release gate of story 4.2" }]
+
+[[epic]]
+id = 5
+slug = "epic-acceptance-fixes"
+title = "Initiative acceptance findings fixed"
+description = "Structure organisation roles carry *_structure names, Paris 1 principal investigators are requesters of their fundings with people taken from activities only, and a versioned anonymised target-model document shows funding dates and every participation; the model moves to 0.3.0."
+covers = ["E05"]
+okrs = ["SC-1"]
+after = [{ epic = 3, needs = "the Paris 1 plugin, its participation and organisation role mapping, and a real Paris 1 refresh" }]
