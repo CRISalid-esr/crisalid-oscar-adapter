@@ -448,7 +448,9 @@ def test_project_member_links_are_ignored(oscar: OscarDatabase) -> None:
     oscar.execute(
         "INSERT INTO projectmember (id, status, datestart, dateend, person_id, project_id, "
         "roleobj_id) VALUES (100, 1, '2020-01-01 12:00:00', NULL, 3, 1, 2), "
-        "(101, 1, '2018-01-01 12:00:00', '2030-01-01 12:00:00', 2, 1, 2)"
+        "(101, 1, '2018-01-01 12:00:00', '2030-01-01 12:00:00', 2, 1, 2);"
+        "UPDATE activityperson SET datestart = '2022-03-01 12:00:00', "
+        "dateend = '2024-03-31 12:00:00' WHERE id = 4"
     )
     snapshot, _ = _transform(oscar)
     # Carl has a mapped role on project 1 only: no participation, no person.
@@ -459,7 +461,7 @@ def test_project_member_links_are_ignored(oscar: OscarDatabase) -> None:
     ada_pi = participations["oscar:participation:1:1:principal_investigator"]
     assert (ada_pi.start_date, ada_pi.end_date) == (date(2020, 1, 1), date(2025, 5, 31))
     blaise = participations["oscar:participation:1:2:project_member"]
-    assert (blaise.start_date, blaise.end_date) == (None, None)
+    assert (blaise.start_date, blaise.end_date) == (date(2022, 3, 1), date(2024, 3, 31))
 
 
 # AD-37, AD-49: dirty principal investigator links give no requester
