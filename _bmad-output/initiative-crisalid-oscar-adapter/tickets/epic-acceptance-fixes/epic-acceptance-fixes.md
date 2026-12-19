@@ -10,6 +10,7 @@ sources:
   - _bmad-output/initiative-crisalid-oscar-adapter/initiative-crisalid-oscar-adapter.md
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/epic-paris1-plugin.md
 companions:
+  - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-acceptance-fixes/arch-epic-acceptance-fixes/arch-epic-acceptance-fixes.md
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/paris1-mapping.md
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/arch-epic-paris1-plugin/arch-epic-paris1-plugin.md
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-target-model/arch-epic-target-model/arch-epic-target-model.md
@@ -41,7 +42,7 @@ Bound by the initiative's INV-4, INV-5, INV-7, INV-8 and INV-9.
 ## Requirements
 
 - **E05-REQ-01 — Structure role names:** The `coa` organisation role vocabulary shall hold `host_structure` and `managing_structure` in place of `host_institution` and `managing_institution` (P3).
-- **E05-REQ-02 — Existing rows renamed:** The 0.3.0 migration shall rename existing `host_institution` and `managing_institution` organisation role rows and move their `updated_at`.
+- **E05-REQ-02 — Existing rows renamed:** The 0.3.0 migration shall rename existing `host_institution` and `managing_institution` organisation role rows, soft-deleted rows included, and move their `updated_at`.
 - **E05-REQ-03 — Requester role:** The `coa` participation role vocabulary shall add `requester` (P2.1).
 - **E05-REQ-04 — Model version:** The 0.3.0 migration shall set `coa_meta.model_version` to `0.3.0` (INV-9).
 - **E05-REQ-05 — Paris 1 structure roles:** `coa_paris1` shall map "Composante responsable" to `host_structure`, and "Composante de gestion" and "Tutelle gestionnaire" to `managing_structure`.
@@ -63,8 +64,8 @@ Bound by the initiative's INV-4, INV-5, INV-7, INV-8 and INV-9.
 ## Done when
 
 - After the migration and a `coa refresh` with `coa_paris1` on a local copy of Paris 1's Oscar, `coa_meta.model_version` reads `0.3.0` and no organisation role row holds `host_institution` or `managing_institution` (E05-REQ-01, E05-REQ-02, E05-REQ-04, INV-9).
-- On the same copy, an activity with two principal investigators gives two `requester` participations carrying its funding key, and each investigator keeps a project-level `principal_investigator` participation (E05-REQ-06 to E05-REQ-08).
-- On the same copy, only `requester` participations carry a funding key, and no live participation comes from a `projectmember` link; participations that came only from one are soft-deleted (E05-REQ-09, E05-REQ-10, INV-7).
+- On the same copy, an activity with two principal investigators gives two `requester` participations carrying its funding key and no dates, and each investigator keeps a project-level `principal_investigator` participation (E05-REQ-06 to E05-REQ-08).
+- On the same copy, only `requester` participations carry a funding key, and no live participation comes from a `projectmember` link; participations that came only from one are soft-deleted, with the one-run delete guard step if the guard stops the refresh (E05-REQ-09, E05-REQ-10, INV-7, AD-53).
 - `docs/coa-target-model.md` is committed, holds no real Paris 1 data, and shows funding dates, requesters and the renamed roles (E05-REQ-11, E05-REQ-12, INV-4).
 - CI runs lint, `mypy --strict`, the tests and both plugins green (SC-3, INV-5).
 
@@ -77,6 +78,7 @@ Bound by the initiative's INV-4, INV-5, INV-7, INV-8 and INV-9.
 
 ## References
 
+- architecture — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-acceptance-fixes/arch-epic-acceptance-fixes/arch-epic-acceptance-fixes.md, sections Story seam contracts, Data schema and migrations, AD-49 to AD-53
 - parent — _bmad-output/initiative-crisalid-oscar-adapter/initiative-crisalid-oscar-adapter.md, section Capabilities
 - acceptance — docs/initiative-1-acceptance.md, findings P1, P2, P3
 - architecture — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/arch-epic-paris1-plugin/arch-epic-paris1-plugin.md, sections Story seam contracts, AD-30, AD-31
@@ -93,5 +95,5 @@ Bound by the initiative's INV-4, INV-5, INV-7, INV-8 and INV-9.
 - Decision (2026-12-18): A new epic holds the fixes; the done E01 and E03 epics stay closed.
 - Decision (2026-12-18): `docs/coa-target-model.md` is anonymised and committed; the acceptance note was anonymised before commit.
 - Decision (2026-12-18): Two stories in one lane; both touch `coa.target` vocabularies and `coa_paris1`. Story 1 carries the single 0.3.0 migration, so story 2 changes no schema.
-- Assumption: A requester participation's key is `oscar:participation:<project.id>:<person.id>:requester:<activity.id>`, and its dates are the activity person link's dates (INV-8).
-- Assumption: No tech design amendment; the stories cite E03 AD-30 and AD-31 and the decisions above that supersede them.
+- Decision (2026-12-18): A requester participation has no start date, end date or planned hours; its key is `oscar:participation:<project.id>:<person.id>:requester:<activity.id>` (E05 AD-49, INV-8).
+- Decision (2026-12-19): The stories cite the E05 tech design, AD-49 to AD-53, which amends E01 AD-15 and E03 AD-30 and AD-31.
