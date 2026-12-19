@@ -5,7 +5,7 @@ label: "Epic Technical Design"
 version: 1.1.0
 status: final
 created: "2026-12-15"
-updated: "2026-12-15"
+updated: "2026-12-18"
 view: offer
 sources:
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/epic-paris1-plugin.md
@@ -118,6 +118,7 @@ Organisation roles come from `activityorganization` only. The plugin does not re
 | organisation | `oscar:organization:<organization.id>` |
 | file version | `oscar:contractdocument:<contractdocument.id>` |
 | project participation (merged) | `oscar:participation:<project.id>:<person.id>:<ParticipationRole value>` |
+| requester participation (E05 AD-49) | `oscar:participation:<project.id>:<person.id>:requester:<activity.id>` |
 | work package participation | `oscar:workpackageperson:<workpackageperson.id>` |
 | organisation role | `oscar:activityorganization:<activityorganization.id>` |
 
@@ -137,9 +138,10 @@ Organisation roles come from `activityorganization` only. The plugin does not re
 | organisation | `name`, `short_name`, `type_label`, `country_code`, `city`, `url`, `parent_key` | `fullname`, else `shortname`; `shortname`; the type label; `codepays` in upper case; `city`; `url`; `parent_id` (AD-32) |
 | work package | `parent_key`, `code`, `name`, `description`, dates | The activity's project; `code`; `label`; `description`; `datestart`, `dateend` |
 | merged participation | `funding_key` | Always null (AD-31) |
+| requester participation | all fields | E05 AD-49: one per activity and principal investigator, `funding_key` the activity, no dates |
 | merged participation | `start_date`, `end_date` | Earliest start and latest end of the merged links, as calendar days in `COA_OSCAR_TIMEZONE`. A null link date is open-ended and wins. No fallback to activity dates |
 | any participation | `source_role_label` | `user_role.role_id` |
-| work package participation | `funding_key`, `role`, `planned_hours` | The activity; the person's mapped role on the activity (AD-31); `Decimal(duration)` |
+| work package participation | `funding_key`, `role`, `planned_hours` | Null (E05 AD-50); the person's mapped role on the activity (AD-31); `Decimal(duration)` |
 | organisation role | `project_key`, `funding_key`, `source_role_label`, dates | The activity's project; the activity; `organizationrole.label`; the link's dates as calendar days in `COA_OSCAR_TIMEZONE` |
 | file version | `source_path`, `file_name`, `mime_type`, `size_bytes`, `version`, `uploaded_at` | `path`, `filename`, `filetypemime`, `filesize`, `version`, `dateupdoad` |
 | file version | `confidential` | `contractdocument.private`. A null becomes `false` (E03-REQ-22) |
@@ -167,9 +169,11 @@ flowchart TD
   B --> P[Projects: one per Oscar project, status, dates, subjects]
   B --> FU[Fundings: one per activity]
   B --> WP[Work packages and their participations]
-  B --> PA[Merged participations: activityperson + projectmember]
+  B --> PA[Merged participations: activityperson only, E05 AD-50]
+  B --> RQ[Requester participations: principal investigators per activity, E05 AD-49]
   B --> OR[Organisation roles: activityorganization]
   B --> FV[File versions: local, status not 5]
+  RQ --> CL
   PA --> CL[Closure: referenced persons; referenced organisations plus parent chain]
   WP --> CL
   OR --> CL
@@ -218,15 +222,17 @@ Local IDs continue above E02's AD-27.
 - **Rule:** A merged participation has the key `oscar:participation:<project.id>:<person.id>:<role>`, with `role` the `ParticipationRole` value.
 - **Rule:** A work package participation has the key `oscar:workpackageperson:<id>`.
 - **Rule:** An organisation role has the key `oscar:activityorganization:<id>`.
+- **Amended by:** E05 AD-49 adds the requester key (2026-12-18).
 
 ### AD-31 — Participations merge per project, person and role
 - **Binds:** E03
 - **Prevents:** a participation whose shape changes when a second activity appears; duplicate contributions in the graph.
 - **Rule:** The plugin merges the mapped `activityperson` links of the project's in-scope activities into one participation per person and role.
-- **Rule:** The same merge takes in the mapped `projectmember` links of the project.
 - **Rule:** A merged participation has no `funding_key`.
 - **Rule:** A work package participation takes the person's mapped role on the work package's activity. IF the person has several mapped roles there, THEN the plugin takes the first in the order `principal_investigator`, `project_manager`, `project_member`.
 - **Rule:** IF the person has no mapped role on that activity, THEN the plugin leaves the work package participation out.
+- **Rule:** A work package participation has no `funding_key`.
+- **Amended by:** E05 AD-50 (2026-12-18): `projectmember` links are no longer merged, and only requester participations carry a `funding_key`.
 
 ### AD-32 — Persons and organisations are the closure of references
 - **Binds:** E03
@@ -303,7 +309,7 @@ No new dependency. `coa-paris1` declares `dependencies = []`, as the stub does.
 - "Subvention" root: settled by AD-29, a label setting.
 - Currency: the Note "keeps the Oscar currency label" is overridden by AD-33.
 - `funding_key` on merged participations: settled by AD-31, always null.
-- Project-level person roles: kept and merged (AD-31).
+- Project-level person roles: kept and merged (AD-31). Dropped by E05 AD-50 (2026-12-18).
 - Dates from `activity.datestart` and `dateend`: kept.
 
 **Deferred to `bmad-build`:** files inside `coa_paris1`, the content of the currency table, synthetic fixture rows, the discipline label parser, logging field names, and the CI job layout.

@@ -1,6 +1,6 @@
 # Paris 1 mapping tables
 
-Companion to [epic-paris1-plugin.md](epic-paris1-plugin.md). Tables taken from the Paris 1 mapping wiki ([Ajout des données OSCAR Paris 1 dans IKG](https://www.esup-portail.org/wiki/spaces/ESUPCRISalid/pages/1814593557/Ajout+des+donn%C3%A9es+OSCAR+Paris+1+dans+IKG+-+Projects+contributions+fundings), updated 2026-12-11), amended by the user decisions dated 2026-12-15 in the epic's Notes.
+Companion to [epic-paris1-plugin.md](epic-paris1-plugin.md). Tables taken from the Paris 1 mapping wiki ([Ajout des données OSCAR Paris 1 dans IKG](https://www.esup-portail.org/wiki/spaces/ESUPCRISalid/pages/1814593557/Ajout+des+donn%C3%A9es+OSCAR+Paris+1+dans+IKG+-+Projects+contributions+fundings), updated 2026-12-11), amended by the user decisions dated 2026-12-15 in the epic's Notes, and by the E05 decisions dated 2026-12-18 ([E05 tech design](../epic-acceptance-fixes/arch-epic-acceptance-fixes/arch-epic-acceptance-fixes.md)).
 
 ## Activity status (E03-REQ-03, E03-REQ-06, E03-REQ-08, E03-REQ-09)
 
@@ -35,6 +35,8 @@ A project with several activities takes the highest project status in the order 
 
 Every other role is left out: administrative roles, and roles specific to other activity types (thesis direction, Chercheur, Jeune docteur associé).
 
+Only activity-level links (`activityperson`) count; `projectmember` is not read (E05 AD-50). Each Responsable scientifique of an activity also gets a `requester` participation on that activity's funding, with no dates (E05 AD-49).
+
 ## Organisation roles (E03-REQ-17, E03-REQ-18)
 
 Activity-level links (`activityorganization`) only.
@@ -48,9 +50,9 @@ Activity-level links (`activityorganization`) only.
 | Partenaire associé | `associated_partner` | the activity's funding |
 | Tierce partie | `affiliated_entity` | the activity's funding |
 | Prestataire sous-traitant | `subcontractor` | the activity's funding |
-| Composante responsable | `host_institution` | the activity's funding |
-| Composante de gestion | `managing_institution` | the activity's funding |
-| Tutelle gestionnaire | `managing_institution` | the activity's funding |
+| Composante responsable | `host_structure` | the activity's funding |
+| Composante de gestion | `managing_structure` | the activity's funding |
+| Tutelle gestionnaire | `managing_structure` | the activity's funding |
 
 ## Identifiers (E03-REQ-11, E03-REQ-16, E03-REQ-19)
 
@@ -76,4 +78,4 @@ Activity-level links (`activityorganization`) only.
 | organisation | `oscar:organization:<organization.id>` |
 | file version | `oscar:contractdocument:<contractdocument.id>` |
 
-Participation and organisation role keys are left to the tech design; they must be deterministic from Oscar ids and the mapped role (INV-8).
+Participation and organisation role keys are left to the tech design (E03 AD-30, E05 AD-49); they must be deterministic from Oscar ids and the mapped role (INV-8).
