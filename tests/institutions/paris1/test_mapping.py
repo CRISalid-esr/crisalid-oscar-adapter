@@ -314,17 +314,28 @@ def test_work_packages(oscar: OscarDatabase) -> None:
     assert (wp.status, wp.subjects) == (None, ())
 
 
-# E03-REQ-13, -14, AD-30, AD-31: merged participations
+def _requesters(snapshot: TargetSnapshot) -> dict[str, Any]:
+    return {p.source_key: p for p in snapshot.participations if p.role == "requester"}
+
+
+# E03-REQ-13, -14, AD-30, AD-31, AD-50: merged participations
 def test_merged_participations(oscar: OscarDatabase) -> None:
     snapshot, _ = _transform(oscar)
-    merged = [p for p in snapshot.participations if p.source_key.startswith("oscar:participation:")]
-    assert [p.source_key for p in merged] == [
+    keys = [p.source_key for p in snapshot.participations]
+    assert [k for k in keys if k.startswith("oscar:participation:")] == [
         "oscar:participation:1:1:principal_investigator",
         "oscar:participation:1:1:project_manager",
+        "oscar:participation:1:1:requester:1",
+        "oscar:participation:1:1:requester:2",
         "oscar:participation:1:2:project_member",
     ]
-    pi, manager, member = merged
-    # Activities 1 and 2 and the project link merge; the project link gives both bounds.
+    merged = _by_key(snapshot.participations)
+    pi, manager, member = (
+        merged["oscar:participation:1:1:principal_investigator"],
+        merged["oscar:participation:1:1:project_manager"],
+        merged["oscar:participation:1:2:project_member"],
+    )
+    # Activities 1 and 2 merge; projectmember 1, wider, is not read (E05-REQ-09).
     assert (pi.project_key, pi.person_key, pi.role) == (
         "oscar:project:1",
         "oscar:person:1",
@@ -332,7 +343,7 @@ def test_merged_participations(oscar: OscarDatabase) -> None:
     )
     assert pi.funding_key is None and pi.planned_hours is None
     assert pi.source_role_label == "Responsable scientifique"
-    assert (pi.start_date, pi.end_date) == (date(2019, 9, 1), date(2026, 6, 30))
+    assert (pi.start_date, pi.end_date) == (date(2020, 1, 1), date(2025, 5, 31))
     # 00:30 Paris time is still 1 June, not 31 May in UTC; a null end stays open.
     assert (manager.start_date, manager.end_date) == (date(2021, 6, 1), None)
     assert manager.source_role_label == "Manager de projet"
@@ -347,9 +358,7 @@ def test_merged_participations(oscar: OscarDatabase) -> None:
 def test_merge_takes_earliest_start_and_latest_end(oscar: OscarDatabase) -> None:
     oscar.execute(
         "INSERT INTO activityperson (id, status, datestart, dateend, person_id, activity_id, "
-        "roleobj_id) VALUES (100, 1, '2026-01-01 12:00:00', '2027-01-01 12:00:00', 2, 1, 2);"
-        "INSERT INTO projectmember (id, status, datestart, dateend, person_id, project_id, "
-        "roleobj_id) VALUES (100, 1, '2024-01-01 12:00:00', '2025-01-01 12:00:00', 2, 1, 2)"
+        "roleobj_id) VALUES (100, 1, '2026-01-01 12:00:00', '2027-01-01 12:00:00', 2, 1, 2)"
     )
     snapshot, _ = _transform(oscar)
     participations = _by_key(snapshot.participations)
@@ -357,20 +366,119 @@ def test_merge_takes_earliest_start_and_latest_end(oscar: OscarDatabase) -> None
     # Activity link 4 has no dates: the merged participation stays open on both sides.
     assert (member.start_date, member.end_date) == (None, None)
     oscar.execute(
-        "UPDATE activityperson SET datestart = '2025-03-01', dateend = '2025-04-01' WHERE id = 4"
+        "UPDATE activityperson SET datestart = '2024-01-01', dateend = '2025-04-01' WHERE id = 4"
     )
     snapshot, _ = _transform(oscar)
     member = _by_key(snapshot.participations)["oscar:participation:1:2:project_member"]
     assert (member.start_date, member.end_date) == (date(2024, 1, 1), date(2027, 1, 1))
 
 
-# E03-REQ-15, AD-31: work package participations
-def test_work_package_participations(oscar: OscarDatabase) -> None:
-    # A project-level mapped role does not give Carl a role on the work package's activity.
+# E05-REQ-06, -07, AD-49: two principal investigators on one activity
+def test_two_principal_investigators_request_the_funding(oscar: OscarDatabase) -> None:
     oscar.execute(
-        "INSERT INTO projectmember (id, status, person_id, project_id, roleobj_id) "
-        "VALUES (100, 1, 3, 1, 2)"
+        "INSERT INTO activityperson (id, status, datestart, dateend, person_id, activity_id, "
+        "roleobj_id) VALUES (100, 1, '2021-06-01 12:00:00', '2025-05-31 12:00:00', 2, 2, 1)"
     )
+    snapshot, _ = _transform(oscar)
+    requesters = _requesters(snapshot)
+    on_activity_2 = sorted(k for k, r in requesters.items() if r.funding_key == "oscar:activity:2")
+    assert on_activity_2 == [
+        "oscar:participation:1:1:requester:2",
+        "oscar:participation:1:2:requester:2",
+    ]
+    for key in on_activity_2:
+        requester = requesters[key]
+        assert (requester.project_key, requester.funding_key) == (
+            "oscar:project:1",
+            "oscar:activity:2",
+        )
+        assert requester.role == "requester"
+        assert requester.source_role_label == "Responsable scientifique"
+        assert (requester.start_date, requester.end_date, requester.planned_hours) == (
+            None,
+            None,
+            None,
+        )
+    assert requesters["oscar:participation:1:2:requester:2"].person_key == "oscar:person:2"
+    # E05-REQ-08: each keeps the project-level investigator participation.
+    participations = _by_key(snapshot.participations)
+    blaise_pi = participations["oscar:participation:1:2:principal_investigator"]
+    assert blaise_pi.funding_key is None
+    assert (blaise_pi.start_date, blaise_pi.end_date) == (date(2021, 6, 1), date(2025, 5, 31))
+
+
+# AD-49: several live links of one person on one activity give one requester
+def test_repeated_principal_investigator_links_give_one_requester(oscar: OscarDatabase) -> None:
+    oscar.execute(
+        "INSERT INTO activityperson (id, status, datestart, dateend, person_id, activity_id, "
+        "roleobj_id) VALUES (100, 1, '2019-01-01 12:00:00', NULL, 1, 2, 1)"
+    )
+    snapshot, _ = _transform(oscar)
+    assert sorted(_requesters(snapshot)) == [
+        "oscar:participation:1:1:requester:1",
+        "oscar:participation:1:1:requester:2",
+    ]
+    requester = _requesters(snapshot)["oscar:participation:1:1:requester:2"]
+    assert (requester.start_date, requester.end_date) == (None, None)
+
+
+# AD-49, E05-REQ-08, -10: one requester per activity, one project-level investigator
+def test_one_requester_per_activity_and_one_project_investigator(oscar: OscarDatabase) -> None:
+    snapshot, _ = _transform(oscar)
+    requesters = _requesters(snapshot)
+    # Ada is PI on activities 1 and 2 of project 1.
+    assert {k: r.funding_key for k, r in requesters.items()} == {
+        "oscar:participation:1:1:requester:1": "oscar:activity:1",
+        "oscar:participation:1:1:requester:2": "oscar:activity:2",
+    }
+    investigators = [p for p in snapshot.participations if p.role == "principal_investigator"]
+    project_level = [p for p in investigators if p.source_key.startswith("oscar:participation:")]
+    assert [p.source_key for p in project_level] == [
+        "oscar:participation:1:1:principal_investigator"
+    ]
+    assert project_level[0].funding_key is None
+    # Only requesters carry a funding key.
+    assert {p.source_key for p in snapshot.participations if p.funding_key is not None} == set(
+        requesters
+    )
+
+
+# E05-REQ-09, AD-50: projectmember links are not read
+def test_project_member_links_are_ignored(oscar: OscarDatabase) -> None:
+    oscar.execute(
+        "INSERT INTO projectmember (id, status, datestart, dateend, person_id, project_id, "
+        "roleobj_id) VALUES (100, 1, '2020-01-01 12:00:00', NULL, 3, 1, 2), "
+        "(101, 1, '2018-01-01 12:00:00', '2030-01-01 12:00:00', 2, 1, 2)"
+    )
+    snapshot, _ = _transform(oscar)
+    # Carl has a mapped role on project 1 only: no participation, no person.
+    assert not [p for p in snapshot.participations if p.person_key == "oscar:person:3"]
+    assert "oscar:person:3" not in {p.source_key for p in snapshot.persons}
+    participations = _by_key(snapshot.participations)
+    # Ada's and Blaise's dates come from their activity links only.
+    ada_pi = participations["oscar:participation:1:1:principal_investigator"]
+    assert (ada_pi.start_date, ada_pi.end_date) == (date(2020, 1, 1), date(2025, 5, 31))
+    blaise = participations["oscar:participation:1:2:project_member"]
+    assert (blaise.start_date, blaise.end_date) == (None, None)
+
+
+# AD-37, AD-49: dirty principal investigator links give no requester
+def test_dirty_principal_investigator_links_give_no_requester(oscar: OscarDatabase) -> None:
+    # Links 6 (status 0) and 7 (null person) are PI links on activity 2; add a status 0 one
+    # for Blaise.
+    oscar.execute(
+        "INSERT INTO activityperson (id, status, person_id, activity_id, roleobj_id) "
+        "VALUES (100, 0, 2, 2, 1)"
+    )
+    snapshot, _ = _transform(oscar)
+    assert sorted(_requesters(snapshot)) == [
+        "oscar:participation:1:1:requester:1",
+        "oscar:participation:1:1:requester:2",
+    ]
+
+
+# E03-REQ-15, AD-31, E05-REQ-10: work package participations
+def test_work_package_participations(oscar: OscarDatabase) -> None:
     snapshot, _ = _transform(oscar)
     packages = [
         p for p in snapshot.participations if p.source_key.startswith("oscar:workpackageperson:")
@@ -383,7 +491,7 @@ def test_work_package_participations(oscar: OscarDatabase) -> None:
         "principal_investigator",
         "Responsable scientifique",
     )
-    assert ada.funding_key == "oscar:activity:2"
+    assert ada.funding_key is None
     assert ada.planned_hours == Decimal("120.00")
     assert (ada.start_date, ada.end_date) == (None, None)
 
@@ -509,9 +617,13 @@ def test_dirty_links_leave_scope_and_references_resolve(oscar: OscarDatabase) ->
     projects = {p.source_key for p in snapshot.projects}
     fundings = {f.source_key for f in snapshot.fundings}
     assert "oscar:person:4" not in persons and "oscar:person:3" not in persons
+    funding_projects = {f.source_key: f.project_key for f in snapshot.fundings}
     for part in snapshot.participations:
         assert part.person_key in persons and part.project_key in projects
         assert part.funding_key is None or part.funding_key in fundings
+        # AD-21 cross-tree: a requester's funding belongs to its project.
+        if part.funding_key is not None:
+            assert funding_projects[part.funding_key] == part.project_key
     for r in snapshot.organisation_roles:
         assert r.organisation_key in organisations and r.project_key in projects
         assert r.funding_key in fundings
@@ -521,7 +633,8 @@ def test_dirty_links_leave_scope_and_references_resolve(oscar: OscarDatabase) ->
         assert p.parent_key is None or p.parent_key in projects
 
 
-# AD-37: project and work package person links with a null column leave scope; null status stays
+# AD-37, E05-REQ-09: projectmember rows give nothing; dirty work package person links leave
+# scope; a null status stays
 def test_dirty_project_and_work_package_person_links(oscar: OscarDatabase) -> None:
     baseline, _ = _transform(oscar)
     oscar.execute(
@@ -536,13 +649,8 @@ def test_dirty_project_and_work_package_person_links(oscar: OscarDatabase) -> No
     added = {p.source_key for p in snapshot.participations} - {
         p.source_key for p in baseline.participations
     }
-    assert added == {
-        "oscar:participation:1:2:principal_investigator",
-        "oscar:workpackageperson:101",
-    }
+    assert added == {"oscar:workpackageperson:101"}
     participations = _by_key(snapshot.participations)
-    blaise_pi = participations["oscar:participation:1:2:principal_investigator"]
-    assert (blaise_pi.start_date, blaise_pi.end_date) == (date(2022, 1, 1), None)
     # Blaise is a project member on activity 2, his only mapped role there.
     assert participations["oscar:workpackageperson:101"].role == "project_member"
     assert [p.source_key for p in snapshot.persons] == ["oscar:person:1", "oscar:person:2"]

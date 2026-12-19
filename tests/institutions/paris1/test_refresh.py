@@ -4,6 +4,7 @@ Each test changes to a temporary directory, so a developer `.env` is never read.
 synthetic (INV-4). Every run's stdout is checked to be JSON lines sharing one `run_id`.
 """
 
+import dataclasses
 import json
 import uuid
 from collections.abc import Iterator
@@ -16,11 +17,14 @@ import coa_paris1
 import pytest
 from coa_paris1 import Paris1Plugin
 from sqlalchemy import URL, text
+from sqlalchemy.orm import Session
 from typer.testing import CliRunner
 
 from coa import cli
-from coa.plugins import load_plugin
+from coa.plugins import PluginFactory, TargetSnapshot, load_plugin
+from coa.target.records import ParticipationRecord
 from coa.target.tables import TARGET_TABLES
+from coa.target.vocab import ParticipationRole
 from tests.conftest import OscarDatabase, TargetDatabase
 
 ROWS_SQL = Path(__file__).with_name("paris1_rows.sql")
@@ -123,7 +127,7 @@ def test_paris1_refresh_end_to_end_and_idempotent(env: Env) -> None:
         "person": 2,
         "project": 4,
         "funding": 6,
-        "participation": 4,
+        "participation": 6,
         "organisation_role": 4,
         "file_version": 2,
     }
@@ -154,7 +158,7 @@ def test_paris1_refresh_end_to_end_and_idempotent(env: Env) -> None:
         "person": {"created": 2},
         "project": {"created": 4},
         "funding": {"created": 6},
-        "participation": {"created": 4},
+        "participation": {"created": 6},
         "organisation_role": {"created": 4},
         "file_version": {"created": 2},
     }
@@ -192,3 +196,61 @@ def test_root_type_problems_fail_the_run(
     else:
         assert run.error.startswith("RootActivityTypeError: ")
         assert "'Subventions'" in run.error
+
+
+# A project-level participation that the activity links no longer give, as a projectmember
+# link gave it before E05 (Blaise has no manager role on any activity).
+LOST_KEY = "oscar:participation:1:2:project_manager"
+
+
+def _paris1_with_lost_participation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make `coa refresh` load `paris1` plus the `LOST_KEY` participation."""
+
+    class Plugin:
+        def transform(self, session: Session) -> TargetSnapshot:
+            snapshot = coa_paris1.create_plugin().transform(session)
+            lost = ParticipationRecord(
+                source_key=LOST_KEY,
+                project_key="oscar:project:1",
+                person_key="oscar:person:2",
+                role=ParticipationRole.PROJECT_MANAGER,
+                source_role_label="Manager de projet",
+            )
+            participations = sorted([*snapshot.participations, lost], key=lambda p: p.source_key)
+            return dataclasses.replace(snapshot, participations=tuple(participations))
+
+    def load(name: str) -> PluginFactory:
+        assert name == "paris1"
+        return Plugin
+
+    monkeypatch.setattr(cli, "load_plugin", load)
+
+
+# INV-7, INV-8, E05-REQ-09: a participation activity links no longer give is soft-deleted,
+# every other key stays live and unchanged, and a rerun changes nothing
+def test_lost_participation_is_soft_deleted(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    _paris1_with_lost_participation(monkeypatch)
+    code, output, _, _ = _run()
+    assert code == 0, output
+    before = env.by_key()
+    assert before[LOST_KEY].deleted_at is None
+
+    monkeypatch.setattr(cli, "load_plugin", load_plugin)
+    code, output, _, _ = _run()
+    assert code == 0, output
+    after = env.by_key()
+    assert set(after) == set(before)
+    assert after[LOST_KEY].deleted_at is not None
+    for key, row in after.items():
+        if key != LOST_KEY:
+            assert row == before[key], key
+
+    code, output, _, _ = _run()
+    assert code == 0, output
+    assert env.by_key() == after
+
+    runs = env.runs()
+    assert [r.status for r in runs] == ["succeeded"] * 3
+    assert _counts_of(runs[0])["participation"] == {"created": 7}
+    assert _counts_of(runs[1]) == {"participation": {"deleted": 1}}
+    assert _counts_of(runs[2]) == {}
