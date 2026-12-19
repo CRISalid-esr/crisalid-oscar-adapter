@@ -412,18 +412,28 @@ def test_persons_are_those_participations_reference(oscar: OscarDatabase) -> Non
     assert (blaise.given_name, blaise.family_name, blaise.identifiers) == ("Blaise", "Pascal", ())
 
 
-# E03-REQ-17, -18: organisation roles
+# E03-REQ-17, -18, E05-REQ-05: organisation roles
 def test_organisation_roles(oscar: OscarDatabase) -> None:
     snapshot, _ = _transform(oscar)
     assert [r.source_key for r in snapshot.organisation_roles] == [
         "oscar:activityorganization:1",
         "oscar:activityorganization:2",
+        "oscar:activityorganization:8",
+        "oscar:activityorganization:9",
     ]
-    managing, funder = snapshot.organisation_roles
-    assert (managing.role, managing.source_role_label) == (
-        "managing_institution",
-        "Composante de gestion",
-    )
+    managing, funder, host, tutelle = snapshot.organisation_roles
+    # E05-REQ-05: structure roles keep the Oscar label.
+    assert [(r.role, r.source_role_label) for r in (managing, host, tutelle)] == [
+        ("managing_structure", "Composante de gestion"),
+        ("host_structure", "Composante responsable"),
+        ("managing_structure", "Tutelle gestionnaire"),
+    ]
+    for structure in (host, tutelle):
+        assert structure.organisation_key == "oscar:organization:12"
+        assert (structure.project_key, structure.funding_key) == (
+            "oscar:project:1",
+            "oscar:activity:2",
+        )
     assert (managing.project_key, managing.funding_key) == ("oscar:project:1", "oscar:activity:2")
     assert managing.organisation_key == "oscar:organization:12"
     assert (managing.start_date, managing.end_date) == (date(2021, 6, 1), None)

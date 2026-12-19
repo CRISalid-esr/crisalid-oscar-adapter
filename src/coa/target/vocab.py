@@ -1,8 +1,9 @@
 """Closed vocabularies of the target model (AD-15).
 
 Each enum is mirrored by a `CHECK` constraint on its column, except the identifier and
-subject vocabularies, which only the records validate. Adding a value is a minor version
-bump; removing or renaming one is a major version bump.
+subject vocabularies, which only the records validate. While the model version is below
+1.0.0, adding, removing or renaming a value is a minor version bump (AD-52). From 1.0.0,
+adding a value is a minor bump and removing or renaming one is a major bump (AD-15).
 """
 
 from enum import StrEnum
@@ -36,6 +37,7 @@ class ParticipationRole(StrEnum):
     PRINCIPAL_INVESTIGATOR = "principal_investigator"
     PROJECT_MEMBER = "project_member"
     PROJECT_MANAGER = "project_manager"
+    REQUESTER = "requester"
 
 
 class OrganisationRoleType(StrEnum):
@@ -46,8 +48,8 @@ class OrganisationRoleType(StrEnum):
     ASSOCIATED_PARTNER = "associated_partner"
     AFFILIATED_ENTITY = "affiliated_entity"
     SUBCONTRACTOR = "subcontractor"
-    HOST_INSTITUTION = "host_institution"
-    MANAGING_INSTITUTION = "managing_institution"
+    HOST_STRUCTURE = "host_structure"
+    MANAGING_STRUCTURE = "managing_structure"
 
 
 class OrganisationIdentifierType(StrEnum):
