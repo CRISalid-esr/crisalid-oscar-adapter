@@ -5,7 +5,7 @@ label: "Epic Technical Design"
 version: 1.1.0
 status: final
 created: "2026-12-06"
-updated: "2026-12-15"
+updated: "2026-12-18"
 sources:
   - _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-target-model/epic-target-model.md
   - _bmad-output/initiative-crisalid-oscar-adapter/initiative-crisalid-oscar-adapter.md
@@ -133,6 +133,7 @@ sources:
 - The project of a row's `funding_key` is the row's `project_key` or an ancestor of it.
 - The plugin sets `funding_key` on every `funder` and `co_funder` row.
 - A work package participation takes the person's role on the activity (Paris 1 mapping wiki).
+- The plugin sets `funding_key` on `requester` participations only (E05 AD-50).
 
 **Vocabularies** (`vocab.py`, mirrored by `CHECK` constraints, AD-15):
 
@@ -141,8 +142,8 @@ sources:
 | `ProjectKind` | `project`, `work_package`, `task` |
 | `ProjectStatus` | `in_preparation`, `awaiting_start`, `ongoing`, `completed`, `aborted` |
 | `FundingStatus` | `planned`, `requested`, `granted`, `not_granted`, `ongoing`, `completed`, `terminated` |
-| `ParticipationRole` | `principal_investigator`, `project_member`, `project_manager` |
-| `OrganisationRoleType` | `funder`, `co_funder`, `coordinator`, `beneficiary`, `associated_partner`, `affiliated_entity`, `subcontractor`, `host_institution`, `managing_institution` |
+| `ParticipationRole` | `principal_investigator`, `project_member`, `project_manager`, `requester` (0.3.0, E05 AD-49) |
+| `OrganisationRoleType` | `funder`, `co_funder`, `coordinator`, `beneficiary`, `associated_partner`, `affiliated_entity`, `subcontractor`, `host_structure`, `managing_structure` (renamed from `host_institution`, `managing_institution` in 0.3.0, E05 AD-51) |
 | `OrganisationIdentifierType` | IKG values (`idref`, `ror`, `nns`, `local`, `uai`, `siren`, `siret`, `wikidata`, `scopus`, `hal`, `openalex`, `isni`, `viaf`) plus `vat` and `duns` |
 | `PersonIdentifierType` | IKG values (`orcid`, `idref`, `idhals`, `idhali`, `scopus`, `local`, `eppn`) |
 | `FundingIdentifierType` | `grant_number` (the funder's number), `local` (an institution number) |
@@ -260,7 +261,7 @@ Application is folded into `funding`: one row carries both the application and t
 | Column | Type | Notes |
 |---|---|---|
 | `project_key` | `text not null` | The project, work package or task |
-| `funding_key` | `text null` | Set when the role comes from an activity |
+| `funding_key` | `text null` | Set on `requester` rows only (E05 AD-50) |
 | `person_key` | `text not null` | |
 | `role` | `text not null` | `ParticipationRole` |
 | `source_role_label` | `text null` | |
@@ -359,7 +360,7 @@ Every later migration that changes schema `coa` updates `coa_meta.model_version`
 - **Binds:** E01, E02, E03
 - **Prevents:** free-text drift in role, status and kind columns; Python and the database disagreeing.
 - **Rule:** Each vocabulary is a `StrEnum` in `coa.target.vocab`. A `CHECK` constraint on its column lists the same values.
-- **Rule:** Adding a value is a minor version bump. Removing or renaming a value is a major version bump.
+- **Rule:** Adding a value is a minor version bump. Removing or renaming a value is a major version bump. Below 1.0.0, E05 AD-52 applies.
 - **Rule:** The Pydantic record validates the `type` of each JSONB identifier and the `scheme` of each subject. No `CHECK` constraint does.
 
 ### AD-16 — Records carry business data only
