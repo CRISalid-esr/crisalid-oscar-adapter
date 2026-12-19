@@ -111,9 +111,9 @@ ORGANISATION_ROLES: Final[dict[str, OrganisationRoleType]] = {
     "Partenaire associé": OrganisationRoleType.ASSOCIATED_PARTNER,
     "Tierce partie": OrganisationRoleType.AFFILIATED_ENTITY,
     "Prestataire sous-traitant": OrganisationRoleType.SUBCONTRACTOR,
-    "Composante responsable": OrganisationRoleType.HOST_INSTITUTION,
-    "Composante de gestion": OrganisationRoleType.MANAGING_INSTITUTION,
-    "Tutelle gestionnaire": OrganisationRoleType.MANAGING_INSTITUTION,
+    "Composante responsable": OrganisationRoleType.HOST_STRUCTURE,
+    "Composante de gestion": OrganisationRoleType.MANAGING_STRUCTURE,
+    "Tutelle gestionnaire": OrganisationRoleType.MANAGING_STRUCTURE,
 }
 """Oscar `organizationrole.label` to organisation role (E03-REQ-17); every other role is left
 out."""

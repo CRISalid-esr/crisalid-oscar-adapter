@@ -16,7 +16,7 @@
 --   status 0 link.
 -- Organisation links: 1 lab "Composante de gestion" (open end), 2 agency 20 "Financeur"
 --   (null status), then an unmapped role, status 0, a null organisation, an out-of-scope
---   activity.
+--   activity; 8 lab "Composante responsable", 9 lab "Tutelle gestionnaire".
 
 INSERT INTO activitytype (id, status, label, lft, rgt) VALUES
     (1, 1, 'Subventions', 1, 4),
@@ -86,7 +86,9 @@ INSERT INTO user_role (id, role_id, principal) VALUES
 INSERT INTO organizationrole (id, status, label, principal) VALUES
     (1, 1, 'Financeur', true),
     (2, 1, 'Composante de gestion', false),
-    (3, 1, 'Laboratoire', false);
+    (3, 1, 'Laboratoire', false),
+    (4, 1, 'Composante responsable', false),
+    (5, 1, 'Tutelle gestionnaire', false);
 
 INSERT INTO organizationtype (id, status, label) VALUES
     (1, 1, 'Université'),
@@ -157,7 +159,9 @@ INSERT INTO activityorganization (id, status, datestart, dateend, organization_i
     (4, 0, NULL, NULL, 32, 2, 1),
     (5, 1, NULL, NULL, NULL, 2, 1),
     (6, 1, NULL, NULL, 32, 2, NULL),
-    (7, 1, NULL, NULL, 32, 7, 1);
+    (7, 1, NULL, NULL, 32, 7, 1),
+    (8, 1, NULL, NULL, 12, 2, 4),
+    (9, 1, NULL, NULL, 12, 2, 5);
 
 INSERT INTO projectpartner (id, status, organization_id, project_id, roleobj_id) VALUES
     (1, 1, 30, 1, 1);

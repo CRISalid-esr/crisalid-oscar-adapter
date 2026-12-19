@@ -118,7 +118,7 @@ def test_upgrade_head_creates_the_seven_tables(owner: Engine) -> None:
     assert _coa_tables(owner) == {"coa_meta", *TABLE_NAMES}
     with owner.connect() as conn:
         head = conn.execute(text("select version_num from coa_internal.alembic_version"))
-        assert head.scalar_one() == "0005"
+        assert head.scalar_one() == "0006"
 
 
 # E01-REQ-10: version at head
@@ -391,13 +391,13 @@ def test_extraction_attempt_table(migrated: TargetDatabase, owner: Engine) -> No
     cdb.dispose()
 
 
-# INV-9: migration 0005 sets 0.2.0; its downgrade removes the columns and the table
+# INV-9: the head writes 0.3.0; downgrading 0005 removes the columns and the table
 def test_round_trip_through_0004(target_db: TargetDatabase) -> None:
     target_db.upgrade()
     engine = target_db.owner_engine()
     with engine.connect() as conn:
         version = conn.execute(text("select model_version from coa.coa_meta")).scalar_one()
-    assert version == TARGET_MODEL_VERSION == "0.2.0"
+    assert version == TARGET_MODEL_VERSION == "0.3.0"
 
     target_db.downgrade("0004")
     assert not set(EXTRACTION_DEFAULTS) & set(_columns(engine, "coa", "project"))

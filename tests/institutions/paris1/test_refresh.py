@@ -124,7 +124,7 @@ def test_paris1_refresh_end_to_end_and_idempotent(env: Env) -> None:
         "project": 4,
         "funding": 6,
         "participation": 4,
-        "organisation_role": 2,
+        "organisation_role": 4,
         "file_version": 2,
     }
     for row in env.rows("funding"):
@@ -155,7 +155,7 @@ def test_paris1_refresh_end_to_end_and_idempotent(env: Env) -> None:
         "project": {"created": 4},
         "funding": {"created": 6},
         "participation": {"created": 4},
-        "organisation_role": {"created": 2},
+        "organisation_role": {"created": 4},
         "file_version": {"created": 2},
     }
     assert _counts_of(runs[1]) == {}
