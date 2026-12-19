@@ -54,7 +54,7 @@ IDs and handles are taken verbatim from the spine's Capability map.
 - **INV-6 — Private logic without fork:** An institution plugin shall load through the `coa.institutions` entry point, installed beside COA without forking it (intent, AD-2).
 - **INV-7 — Soft deletes:** COA shall never remove a row from a target table; a deletion sets `deleted_at` (AD-4).
 - **INV-8 — Stable identity:** Every target record shall carry a `(source_system, source_key)` pair, unique per table and derived deterministically from Oscar ids (AD-9).
-- **INV-9 — Versioned contract:** Only COA Alembic migrations shall change the `coa` schema; a breaking change requires a major version bump (AD-10).
+- **INV-9 — Versioned contract:** Only COA Alembic migrations shall change the `coa` schema; from 1.0.0 a breaking change requires a major version bump, and below 1.0.0 a minor one (AD-10).
 - **INV-10 — Refresh never waits on the LLM:** `coa refresh` shall never call ILaaS or write extraction columns (AD-6).
 
 ## Done when
@@ -82,6 +82,8 @@ IDs and handles are taken verbatim from the spine's Capability map.
 - intent — docs/intent.md, section Constraints
 
 ## Notes
+
+- Decision (2026-12-19): Below 1.0.0 a breaking change bumps the minor version; INV-9 and spine AD-10 follow E05 AD-52, and the model moves to 0.3.0.
 
 - Assumption: SC-4 is measured on file versions of the types in `COA_EXTRACT_DOCUMENT_TYPES` (Paris 1: type 25), after `coa extract generate`.
 - Parked: fields beyond the project description (brief OQ-5), after v1.

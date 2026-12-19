@@ -184,7 +184,7 @@ AD-6 holds the binding rules: one command outside refresh, three typed variants 
 ### AD-10 — Target model versioned by semver and Alembic [ADOPTED]
 - **Binds:** all
 - **Prevents:** CDB reading a schema it does not understand.
-- **Rule:** Alembic migrations in COA alone change the intermediate database schema. COA writes the target model's semantic version to a `coa_meta` table. Only a major version bump may carry a breaking change.
+- **Rule:** Alembic migrations in COA alone change the intermediate database schema. COA writes the target model's semantic version to a `coa_meta` table. From 1.0.0, only a major version bump may carry a breaking change; below 1.0.0, a minor bump carries it (E05 AD-52).
 - **Rule:** The semver contract covers every table in the `coa` schema of the intermediate database: target tables, with their extraction columns, and `coa_meta`. Internal tables, such as the run table and the extraction work state, live in the `coa_internal` schema and are outside the contract.
 
 ## Consistency conventions
