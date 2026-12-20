@@ -25,6 +25,21 @@ uv run alembic upgrade head   # migrate the intermediate database
 (`postgresql+psycopg://...`). Migrations run as that role. `COA_CDB_ROLE` names the role CDB
 connects as: it must already exist, and the migrations grant it read access to schema `coa`.
 
+### Browse the development database
+
+To browse the database in a web UI, run [Adminer](https://www.adminer.org/) on the dev
+compose network:
+
+```bash
+docker run -d --name coa-adminer --network coa-dev_default -p 8080:8080 \
+  -e ADMINER_DEFAULT_SERVER=target-db adminer
+```
+
+Open http://localhost:8080 and log in as System `PostgreSQL`, Server `target-db`, Username
+`coa_owner`, Password `change-me`, Database `coa`. Remove the container with
+`docker rm -f coa-adminer`. A desktop client (PyCharm, DBeaver, `psql`) can instead connect
+to the port published in `docker/compose.dev.yaml`.
+
 ## Refresh
 
 ```bash
