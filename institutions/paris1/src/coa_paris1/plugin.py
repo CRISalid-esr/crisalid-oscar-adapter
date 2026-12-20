@@ -28,7 +28,6 @@ from coa.oscar import (
     OscarBase,
     Person,
     Project,
-    ProjectMember,
     WorkPackage,
     WorkPackagePerson,
 )
@@ -104,7 +103,8 @@ class Paris1Plugin:
         work_packages = _work_packages(session, activities)
         person_links = _person_links(session, activities)
         participations = [
-            *_merged_participations(session, activities, person_links),
+            *_merged_participations(person_links),
+            *_requester_participations(person_links),
             *_work_package_participations(session, work_packages, person_links),
         ]
         organisation_roles = _organisation_roles(session, activities)
@@ -278,10 +278,10 @@ class Paris1Plugin:
 
 @dataclass(frozen=True)
 class _PersonLink:
-    """A live, mapped `activityperson` or `projectmember` link."""
+    """A live, mapped `activityperson` link of an in-scope activity."""
 
     project_id: int
-    activity_id: int | None
+    activity_id: int
     person_id: int
     role: ParticipationRole
     role_label: str
@@ -298,7 +298,7 @@ class _WorkPackage:
     record: ProjectRecord
 
 
-type _Link = ActivityPerson | ProjectMember | ActivityOrganization | WorkPackage | WorkPackagePerson
+type _Link = ActivityPerson | ActivityOrganization | WorkPackage | WorkPackagePerson
 """Oscar rows with a `TraitTrackable` status that AD-37 filters."""
 
 
@@ -406,39 +406,9 @@ def _person_links(session: Session, activities: Sequence[Activity]) -> list[_Per
     return links
 
 
-def _merged_participations(
-    session: Session, activities: Sequence[Activity], activity_links: Sequence[_PersonLink]
-) -> list[ParticipationRecord]:
-    """One participation per project, person and mapped role (AD-30, AD-31, E03-REQ-14)."""
-    rows = _where_in(
-        session,
-        _live(
-            ProjectMember,
-            ProjectMember.person_id,
-            ProjectMember.project_id,
-            ProjectMember.roleobj_id,
-        ).options(selectinload(ProjectMember.roleobj)),
-        ProjectMember.project_id,
-        {a.project_id for a in activities if a.project_id is not None},
-    )
-    links = list(activity_links)
-    for row in rows:
-        assert row.project_id is not None and row.person_id is not None
-        assert row.roleobj is not None
-        role = PERSON_ROLES.get(row.roleobj.role_id)
-        if role is None:
-            continue
-        links.append(
-            _PersonLink(
-                project_id=row.project_id,
-                activity_id=None,
-                person_id=row.person_id,
-                role=role,
-                role_label=row.roleobj.role_id,
-                start=row.datestart,
-                end=row.dateend,
-            )
-        )
+def _merged_participations(links: Sequence[_PersonLink]) -> list[ParticipationRecord]:
+    """One participation per project, person and mapped role, from activity links only
+    (AD-30, AD-31, AD-50, E03-REQ-14, E05-REQ-09)."""
     groups: defaultdict[tuple[int, int, ParticipationRole], list[_PersonLink]] = defaultdict(list)
     for link in links:
         groups[(link.project_id, link.person_id, link.role)].append(link)
@@ -460,6 +430,29 @@ def _merged_participations(
     return records
 
 
+def _requester_participations(links: Sequence[_PersonLink]) -> list[ParticipationRecord]:
+    """One `requester` participation per activity and principal investigator, on the
+    activity's funding, with no dates or hours (AD-49, E05-REQ-06, -07)."""
+    first: dict[tuple[int, int], _PersonLink] = {}
+    for link in links:
+        if link.role is ParticipationRole.PRINCIPAL_INVESTIGATOR:
+            first.setdefault((link.activity_id, link.person_id), link)
+    return [
+        ParticipationRecord(
+            source_key=(
+                f"oscar:participation:{link.project_id}:{link.person_id}"
+                f":{ParticipationRole.REQUESTER.value}:{link.activity_id}"
+            ),
+            project_key=_key("project", link.project_id),
+            person_key=_key("person", link.person_id),
+            role=ParticipationRole.REQUESTER,
+            funding_key=_key("activity", link.activity_id),
+            source_role_label=link.role_label,
+        )
+        for link in first.values()
+    ]
+
+
 def _work_package_participations(
     session: Session, work_packages: Sequence[_WorkPackage], activity_links: Sequence[_PersonLink]
 ) -> list[ParticipationRecord]:
@@ -467,7 +460,6 @@ def _work_package_participations(
     work package's activity (E03-REQ-15, AD-31)."""
     roles: defaultdict[tuple[int, int], dict[ParticipationRole, str]] = defaultdict(dict)
     for link in activity_links:
-        assert link.activity_id is not None
         roles[(link.activity_id, link.person_id)][link.role] = link.role_label
     packages = {wp.id: wp for wp in work_packages}
     rows = _where_in(
@@ -490,7 +482,6 @@ def _work_package_participations(
                 project_key=wp.record.source_key,
                 person_key=_key("person", row.person_id),
                 role=role,
-                funding_key=_key("activity", wp.activity_id),
                 source_role_label=held[role],
                 planned_hours=Decimal(row.duration).quantize(_CENT),
             )
