@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from coa_paris1 import Paris1Plugin, Paris1Settings, RootActivityTypeError
-from coa_paris1.mapping import split_discipline
+from coa_paris1.mapping import organisation_code_type, split_discipline
 from pydantic import ValidationError
 from structlog.testing import capture_logs
 
@@ -599,6 +599,50 @@ def test_organisations_closure_parents_and_identifiers(oscar: OscarDatabase) -> 
     )
     assert lab.identifiers == (Identifier(type=OrganisationIdentifierType.LOCAL, value="U01"),)
     assert organisations["oscar:organization:20"].country_code == "DE"
+
+
+# E03-REQ-19: `organization.code` mixes UAI, RNSR and LDAP codes; the format gives the type
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("0750000A", OrganisationIdentifierType.UAI),
+        ("200012345X", OrganisationIdentifierType.NNS),
+        ("U990", OrganisationIdentifierType.LOCAL),
+        ("U99A", OrganisationIdentifierType.LOCAL),
+        ("0750000", OrganisationIdentifierType.LOCAL),
+        ("X0750000A", OrganisationIdentifierType.LOCAL),
+    ],
+)
+def test_organisation_code_type(code: str, expected: OrganisationIdentifierType) -> None:
+    assert organisation_code_type(code) is expected
+
+
+@pytest.mark.parametrize(
+    ("code", "rnsr", "supann", "expected"),
+    [
+        ("U990", "200012345X", None, [("nns", "200012345X"), ("local", "U990")]),
+        ("U990", None, "U990", [("local", "U990")]),
+        ("200012345X", "200012345X", None, [("nns", "200012345X")]),
+        ("200012345X", None, None, [("nns", "200012345X")]),
+    ],
+)
+def test_organisation_code_identifiers(
+    oscar: OscarDatabase,
+    code: str,
+    rnsr: str | None,
+    supann: str | None,
+    expected: list[tuple[str, str]],
+) -> None:
+    def sql(value: str | None) -> str:
+        return "NULL" if value is None else f"'{value}'"
+
+    oscar.execute(
+        f"UPDATE organization SET code = {sql(code)}, rnsr = {sql(rnsr)}, "
+        f"ldapsupanncodeentite = {sql(supann)} WHERE id = 12"
+    )
+    snapshot, _ = _transform(oscar)
+    lab = _by_key(snapshot.organisations)["oscar:organization:12"]
+    assert [(i.type.value, i.value) for i in lab.identifiers] == expected
 
 
 def test_self_parent_is_a_cycle(oscar: OscarDatabase) -> None:

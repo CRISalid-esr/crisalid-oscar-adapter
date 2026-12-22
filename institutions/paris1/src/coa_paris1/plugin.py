@@ -61,6 +61,7 @@ from coa_paris1.mapping import (
     PROJECT_STATUS_ORDER,
     ROLE_PRIORITY,
     STATUSES,
+    organisation_code_type,
     split_discipline,
 )
 
@@ -567,11 +568,15 @@ def _organisations(session: Session, keys: Iterable[str]) -> list[OrganisationRe
     records = []
     for o in found.values():
         parent_id = parents[o.id]
-        identifiers = []
+        identifiers: list[Identifier[OrganisationIdentifierType]] = []
         for column, kind in ORGANISATION_IDENTIFIERS.items():
             value = (getattr(o, column) or "").strip()
             if value:
-                identifiers.append(Identifier[OrganisationIdentifierType](type=kind, value=value))
+                identifier = Identifier[OrganisationIdentifierType](
+                    type=kind or organisation_code_type(value), value=value
+                )
+                if identifier not in identifiers:
+                    identifiers.append(identifier)
         records.append(
             OrganisationRecord(
                 source_key=_key("organization", o.id),

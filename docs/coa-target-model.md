@@ -65,7 +65,7 @@ erDiagram
         text name "LARIV : Laboratoire des rivages antiques (UMR 9990)"
         text short_name "UMR 9990 - LARIV"
         text type_label "Laboratoire"
-        jsonb identifiers "nns 200012345X, uai U990"
+        jsonb identifiers "nns 200012345X, local U990"
     }
     organisation_role {
         text source_key PK "oscar:activityorganization:5521"
@@ -184,11 +184,12 @@ Role vocabulary: `principal_investigator`, `project_member`, `project_manager`, 
 | `type_label` | Laboratoire | Inconnu | null |
 | `city` | ARLES | LYON | null |
 | `url` | https://lariv.example.org/ | https://www.univ-exemple.example/ | null |
-| `identifiers` | `nns 200012345X`, `uai U990` | `siret 12345678900011`, `uai 0999999X` | none |
+| `identifiers` | `nns 200012345X`, `local U990` | `siret 12345678900011`, `uai 0999999X` | none |
 
 Identifier types: `idref`, `ror`, `nns` (RNSR), `local`, `uai`, `siren`, `siret`, `wikidata`, `scopus`,
-`hal`, `openalex`, `isni`, `viaf`, `vat`, `duns`. Most often present: `uai`, `nns` and
-`siret`; these are the hooks for matching existing structures in the graph.
+`hal`, `openalex`, `isni`, `viaf`, `vat`, `duns`. Most often present: `local`, `nns`,
+`siret` and `uai`; these are the hooks for matching existing structures in the graph. At Paris 1,
+`local` is mostly the LDAP `supannCodeEntite`.
 
 ### `organisation_role` — organisation ↔ project, through a funding (graph: edge)
 
@@ -236,7 +237,7 @@ Probably not imported as such into the graph; it is what the description extract
 
 - **Identity and matching:** graph nodes keyed on (`source_system`, `source_key`); persons matched to
   existing graph people through `identifiers` (`local` login, `orcid`), organisations through
-  `uai` / `nns` / `siret`.
+  `local` / `uai` / `nns` / `siret`.
 - **Funding as node or attribute:** `organisation_role` and `participation` point to the project and
   optionally to the funding; every organisation role carries a funding, and among participations
   only `requester` ones do (the principal investigators who requested that funding).

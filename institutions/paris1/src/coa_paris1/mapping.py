@@ -28,6 +28,7 @@ __all__ = [
     "ROLE_PRIORITY",
     "STATUSES",
     "StatusMapping",
+    "organisation_code_type",
     "split_discipline",
 ]
 
@@ -118,17 +119,34 @@ ORGANISATION_ROLES: Final[dict[str, OrganisationRoleType]] = {
 """Oscar `organizationrole.label` to organisation role (E03-REQ-17); every other role is left
 out."""
 
-ORGANISATION_IDENTIFIERS: Final[dict[str, OrganisationIdentifierType]] = {
+ORGANISATION_IDENTIFIERS: Final[dict[str, OrganisationIdentifierType | None]] = {
     "siret": OrganisationIdentifierType.SIRET,
     "rnsr": OrganisationIdentifierType.NNS,
-    "code": OrganisationIdentifierType.UAI,
+    "code": None,
     "tvaintra": OrganisationIdentifierType.VAT,
     "duns": OrganisationIdentifierType.DUNS,
     "ldapsupanncodeentite": OrganisationIdentifierType.LOCAL,
 }
-"""Oscar `organization` column to organisation identifier type (E03-REQ-19), in this order."""
+"""Oscar `organization` column to organisation identifier type (E03-REQ-19), in this order.
+`None`: the value's format gives the type, see `organisation_code_type`."""
+
+_UAI = re.compile(r"[0-9]{7}[A-Za-z]")
+_RNSR = re.compile(r"[0-9]{9}[A-Za-z]")
 
 _DISCIPLINE = re.compile(r"([A-Z]{2}\d+(?:_\d+)?)(?:\s*-\s*(.*))?", re.DOTALL)
+
+
+def organisation_code_type(code: str) -> OrganisationIdentifierType:
+    """Type of an Oscar `organization.code` value, from its format (E03-REQ-19).
+
+    The column mixes UAI and RNSR numbers with internal codes; Oscar's LDAP import writes
+    `supannCodeEntite` there, not to `ldapsupanncodeentite`.
+    """
+    if _UAI.fullmatch(code):
+        return OrganisationIdentifierType.UAI
+    if _RNSR.fullmatch(code):
+        return OrganisationIdentifierType.NNS
+    return OrganisationIdentifierType.LOCAL
 
 
 def split_discipline(label: str) -> tuple[str | None, str]:
