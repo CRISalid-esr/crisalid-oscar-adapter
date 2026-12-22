@@ -62,10 +62,13 @@ Activity-level links (`activityorganization`) only.
 | `person.ladaplogin` | person | `local` |
 | `organization.siret` | organisation | `siret` |
 | `organization.rnsr` | organisation | `nns` |
-| `organization.code` | organisation | `uai` |
+| `organization.code` | organisation | by format: 7 digits and a letter `uai`, 9 digits and a letter `nns`, anything else `local` |
 | `organization.tvaintra` | organisation | `vat` |
 | `organization.duns` | organisation | `duns` |
 | `organization.ldapsupanncodeentite` | organisation | `local` |
+
+Oscar's LDAP import writes `supannCodeEntite` to `organization.code`, not to
+`ldapsupanncodeentite`. An identifier with the same type and value as an earlier one is left out.
 
 ## Keys (E03-REQ-05, E03-REQ-08, E03-REQ-12, E03-REQ-16, E03-REQ-19, E03-REQ-21)
 

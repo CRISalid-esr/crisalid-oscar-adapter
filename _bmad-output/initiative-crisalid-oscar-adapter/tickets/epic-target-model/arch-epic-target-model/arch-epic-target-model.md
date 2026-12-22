@@ -157,7 +157,7 @@ The vocabularies come from the Paris 1 mapping wiki. They are the common lists f
 |---|---|
 | `organization.siret` | `siret` |
 | `organization.rnsr` | `nns` |
-| `organization.code` | `uai` (Paris 1 convention) |
+| `organization.code` | `uai`, `nns` or `local`, by format (Paris 1) |
 | `organization.tvaintra` | `vat` |
 | `organization.duns` | `duns` |
 | `organization.ldapsupanncodeentite` | `local` |
