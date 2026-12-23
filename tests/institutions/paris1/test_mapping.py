@@ -1,10 +1,10 @@
-"""`Paris1Plugin.transform` on synthetic Paris 1 rows (E03-REQ-02 to -22).
+"""`Paris1Plugin.transform` on synthetic Paris 1 rows (E03-REQ-02 to -22, E05-REQ-13 to -22).
 
 Rows are synthetic (INV-4). The expected status table is written out here from the Paris 1
 mapping companion, independently of `coa_paris1.mapping`.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -12,7 +12,11 @@ from typing import Any
 
 import pytest
 from coa_paris1 import Paris1Plugin, Paris1Settings, RootActivityTypeError
-from coa_paris1.mapping import organisation_code_type, split_discipline
+from coa_paris1.mapping import (
+    DEFAULT_ROOT_ACTIVITY_TYPES,
+    organisation_code_type,
+    split_discipline,
+)
 from pydantic import ValidationError
 from structlog.testing import capture_logs
 
@@ -28,7 +32,7 @@ from coa.target.vocab import (
 from tests.conftest import OscarDatabase
 
 ROWS_SQL = Path(__file__).with_name("paris1_rows.sql")
-ROOT = "Subventions"
+ROOTS = ("Subventions", "Appels à projets internes")
 
 # code: (Oscar label, project status, funding status, funding dates kept)
 MAPPED = {
@@ -56,9 +60,11 @@ def oscar(oscar_db: OscarDatabase) -> Iterator[OscarDatabase]:
     yield oscar_db
 
 
-def _transform(oscar: OscarDatabase, root: str = ROOT) -> tuple[TargetSnapshot, list[Any]]:
+def _transform(
+    oscar: OscarDatabase, roots: Sequence[str] = ROOTS
+) -> tuple[TargetSnapshot, list[Any]]:
     with capture_logs() as logs, oscar_session(oscar.settings()) as session:
-        snapshot = Paris1Plugin(root).transform(session)
+        snapshot = Paris1Plugin(roots).transform(session)
     return snapshot, logs
 
 
@@ -116,7 +122,7 @@ def test_root_type_must_be_unique(oscar: OscarDatabase, duplicate: bool) -> None
     if duplicate:
         oscar.execute(
             "INSERT INTO activitytype (id, status, label, lft, rgt) "
-            "VALUES (4, 1, 'Subventions', 7, 8)"
+            "VALUES (6, 1, 'Subventions', 11, 12)"
         )
         expected = 2
     else:
@@ -127,9 +133,75 @@ def test_root_type_must_be_unique(oscar: OscarDatabase, duplicate: bool) -> None
     assert caught.value.matches == expected
 
 
+# E05-REQ-19: every configured label is checked, not only the first
+def test_second_root_type_must_match(oscar: OscarDatabase) -> None:
+    with pytest.raises(RootActivityTypeError, match="'Absent' matches 0") as caught:
+        _transform(oscar, roots=["Subventions", "Absent"])
+    assert (caught.value.label, caught.value.matches) == ("Absent", 0)
+
+
+# E05-REQ-16: the configured labels replace the defaults
 def test_a_child_type_as_root_narrows_the_scope(oscar: OscarDatabase) -> None:
-    snapshot, _ = _transform(oscar, root="ANR")
+    snapshot, _ = _transform(oscar, roots=["ANR"])
     assert [f.source_key for f in snapshot.fundings] == ["oscar:activity:1", "oscar:activity:4"]
+
+
+# E05-REQ-13, -15: both default roots and their descendants
+def test_default_roots_take_internal_calls(oscar: OscarDatabase) -> None:
+    oscar.execute(
+        "INSERT INTO project (id, label) VALUES (10, 'Projet Epsilon');"
+        "INSERT INTO activity (id, status, project_id, activitytype_id) VALUES "
+        "(100, 101, 10, 4), (101, 200, 10, 5)"
+    )
+    with capture_logs(), oscar_session(oscar.settings()) as session:
+        snapshot = Paris1Plugin(DEFAULT_ROOT_ACTIVITY_TYPES).transform(session)
+    fundings = _by_key(snapshot.fundings)
+    # Activities 1 and 4 are under "ANR", 2 under "Subventions" itself.
+    assert {f"oscar:activity:{i}" for i in (1, 2, 4, 100, 101)} <= set(fundings)
+    for key in ("oscar:activity:100", "oscar:activity:101"):
+        assert fundings[key].project_key == "oscar:project:10"
+    # Epsilon has internal-call activities only.
+    epsilon = _by_key(snapshot.projects)["oscar:project:10"]
+    assert (epsilon.name, epsilon.status) == ("Projet Epsilon", "ongoing")
+
+
+# E05-REQ-13: the project and status rules apply to internal calls too
+def test_internal_calls_keep_the_other_scope_rules(oscar: OscarDatabase) -> None:
+    baseline, _ = _transform(oscar)
+    oscar.execute(
+        "INSERT INTO activity (id, status, project_id, activitytype_id) VALUES "
+        "(100, 101, NULL, 4), (101, 0, 4, 5), (102, 999, 4, 4), (103, 102, 4, 4)"
+    )
+    snapshot, logs = _transform(oscar)
+    assert snapshot == baseline
+    # Status 0: twice under "Subventions", once here; the excluded 102 stays silent.
+    assert _events(logs, "activities out of scope") == [
+        {"status": 0, "count": 3, "log_level": "info"},
+        {"status": 999, "count": 1, "log_level": "info"},
+        {"status": "null", "count": 1, "log_level": "info"},
+    ]
+
+
+# E05-REQ-14: a root nested in another root changes nothing
+@pytest.mark.parametrize("roots", [["Subventions", "ANR"], ["ANR", "Subventions"]])
+def test_nested_roots_give_each_record_once(oscar: OscarDatabase, roots: list[str]) -> None:
+    assert _transform(oscar, roots=roots) == _transform(oscar, roots=["Subventions"])
+
+
+# E05-REQ-21, -22: type exclusions, one line per label, label and count only
+def test_type_exclusions_are_logged_per_label(oscar: OscarDatabase) -> None:
+    # With 11 (Prestations) and 14 (no type) of the fixture. 101 to 104 are not left out by
+    # their type alone: no project, or an unmapped, excluded or null status.
+    oscar.execute(
+        "INSERT INTO activity (id, status, project_id, activitytype_id) VALUES "
+        "(100, 200, 4, 3), (101, 101, NULL, 3), (102, 0, 4, 3), (103, 102, 4, NULL), "
+        "(104, NULL, 4, 3), (105, 101, NULL, NULL)"
+    )
+    _, logs = _transform(oscar)
+    assert _events(logs, "activities out of root types") == [
+        {"activity_type": "Prestations", "count": 2, "log_level": "info"},
+        {"activity_type": "null", "count": 1, "log_level": "info"},
+    ]
 
 
 # E03-REQ-05..07: project
@@ -298,8 +370,9 @@ def test_transform_is_deterministic(oscar: OscarDatabase) -> None:
 def test_logs_carry_no_activity_content(oscar: OscarDatabase) -> None:
     _, logs = _transform(oscar)
     assert logs
+    allowed = {"event", "log_level", "status", "label", "count", "source_key", "activity_type"}
     for entry in logs:
-        assert set(entry) <= {"event", "log_level", "status", "label", "count", "source_key"}
+        assert set(entry) <= allowed
 
 
 # E03-REQ-12, AD-37: work packages
@@ -702,13 +775,14 @@ def test_dirty_project_and_work_package_person_links(oscar: OscarDatabase) -> No
     assert [p.source_key for p in snapshot.persons] == ["oscar:person:1", "oscar:person:2"]
 
 
-# AD-29, AD-35: the only setting
+# AD-35, E05-REQ-15, -16: the only setting, labels kept untrimmed
 def test_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("COA_PARIS1_ROOT_ACTIVITY_TYPE", raising=False)
-    assert Paris1Settings().root_activity_type == ROOT
-    monkeypatch.setenv("COA_PARIS1_ROOT_ACTIVITY_TYPE", "ANR")
-    assert Paris1Settings().root_activity_type == "ANR"
-    monkeypatch.setenv("COA_PARIS1_ROOT_ACTIVITY_TYPE", "  ")
-    with pytest.raises(ValidationError, match="must not be blank"):
+    monkeypatch.delenv("COA_PARIS1_ROOT_ACTIVITY_TYPES", raising=False)
+    assert Paris1Settings().root_activity_types == ROOTS
+    monkeypatch.setenv("COA_PARIS1_ROOT_ACTIVITY_TYPES", '["ANR", " Prestations "]')
+    assert Paris1Settings().root_activity_types == ("ANR", " Prestations ")
+    monkeypatch.setenv("COA_PARIS1_ROOT_ACTIVITY_TYPES", "[]")
+    with pytest.raises(ValidationError, match="COA_PARIS1_ROOT_ACTIVITY_TYPES"):
         Paris1Settings()

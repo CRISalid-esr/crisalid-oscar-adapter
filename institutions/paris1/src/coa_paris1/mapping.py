@@ -18,7 +18,7 @@ from coa.target.vocab import (
 
 __all__ = [
     "CURRENCIES",
-    "DEFAULT_ROOT_ACTIVITY_TYPE",
+    "DEFAULT_ROOT_ACTIVITY_TYPES",
     "EXCLUDED_STATUSES",
     "FUNDING_DATE_STATUSES",
     "ORGANISATION_IDENTIFIERS",
@@ -32,8 +32,8 @@ __all__ = [
     "split_discipline",
 ]
 
-DEFAULT_ROOT_ACTIVITY_TYPE: Final = "Subventions"
-"""Label of the root `activitytype` in Paris 1's Oscar."""
+DEFAULT_ROOT_ACTIVITY_TYPES: Final = ("Subventions", "Appels à projets internes")
+"""Labels of the root `activitytype` rows in Paris 1's Oscar (E05-REQ-15)."""
 
 
 @dataclass(frozen=True)

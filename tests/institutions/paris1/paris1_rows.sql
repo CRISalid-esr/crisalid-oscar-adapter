@@ -1,7 +1,9 @@
 -- Synthetic Oscar rows for the paris1 plugin tests. No real data (INV-4): only Oscar reference
 -- labels (activity types, currencies, document types, disciplines) and invented records.
 --
--- Activity type tree (nested set): 1 Subventions (root, 1-4) > 2 ANR (2-3); 3 Prestations (5-6).
+-- Activity type tree (nested set): 1 Subventions (root, 1-4) > 2 ANR (2-3); 3 Prestations (5-6);
+--   4 Appels à projets internes (root, 7-10) > 5 Appel synthétique (8-9), without activities.
+-- Left out by their type alone: activity 11 (Prestations) and activity 14 (no type).
 -- Projects: 1 Alpha (200 + 101, blank acronym, disciplines), 2 Beta (103 + 106),
 -- 3 Gamma (unmapped currency, amount without currency), 4 Delta (no activity in scope).
 --
@@ -21,7 +23,9 @@
 INSERT INTO activitytype (id, status, label, lft, rgt) VALUES
     (1, 1, 'Subventions', 1, 4),
     (2, 1, 'ANR', 2, 3),
-    (3, 1, 'Prestations', 5, 6);
+    (3, 1, 'Prestations', 5, 6),
+    (4, 1, 'Appels à projets internes', 7, 10),
+    (5, 1, 'Appel synthétique', 8, 9);
 
 INSERT INTO currency (id, status, label, symbol) VALUES
     (1, 1, 'Euro', '€'),

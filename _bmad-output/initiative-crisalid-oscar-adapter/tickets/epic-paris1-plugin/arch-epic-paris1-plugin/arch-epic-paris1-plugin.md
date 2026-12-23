@@ -97,12 +97,12 @@ The root `pyproject.toml` lists `coa-paris1` in the `dev` group and in a `paris1
 
 | Setting | Default | Use |
 |---|---|---|
-| `COA_PARIS1_ROOT_ACTIVITY_TYPE` | `Subvention` | Label of the root `activitytype`. Scope takes the root and its descendants |
+| `COA_PARIS1_ROOT_ACTIVITY_TYPES` | `["Subventions", "Appels à projets internes"]` | JSON list of exact root `activitytype` labels. Scope takes the roots and their descendants. `COA_PARIS1_ROOT_ACTIVITY_TYPE` is refused |
 
 **Scope** (E03-REQ-02 to -04). An activity is in scope when all hold:
 
 - `activity.project_id` is not null.
-- Its `activitytype` is the root type or a descendant of it.
+- Its `activitytype` is a root type or a descendant of one.
 - Its `status` is a key of the status table (14 values).
 
 Organisation roles come from `activityorganization` only. The plugin does not read `projectpartner` (E03-REQ-18).
@@ -163,7 +163,7 @@ The only schema change is test-side: three columns in `tests/fixtures/oscar_sche
 
 ```mermaid
 flowchart TD
-  A[Resolve root activitytype by label] -->|0 or 2+ matches| F[raise: transform fails, run exits 1, nothing written]
+  A[Resolve each root activitytype by label] -->|0 or 2+ matches| F[raise: transform fails, run exits 1, nothing written]
   A --> B[In-scope activities: project, type subtree, mapped status]
   B --> L[Log count of activities left out per unmapped status]
   B --> P[Projects: one per Oscar project, status, dates, subjects]
@@ -182,7 +182,7 @@ flowchart TD
 
 **Failure paths:**
 
-- The root label matches no type or several types: `transform` raises, `coa refresh` marks the run `failed` and writes nothing (E02 AD-24).
+- A root label matches no type or several types: `transform` raises, `coa refresh` marks the run `failed` and writes nothing (E02 AD-24).
 - An invalid `COA_PARIS1_*` setting: the factory raises inside the run, so `coa refresh` exits 1 with a `failed` run row, not 2.
 - An organisation parent cycle in Oscar: the plugin breaks it (AD-32) and logs the organisation key.
 - An unmapped activity status: the activity leaves scope. The plugin logs one line per status code with its count, never activity content.
@@ -215,6 +215,7 @@ Local IDs continue above E02's AD-27.
 - **Rule:** For activities with a project and a type in the root subtree, the plugin logs each status code that is neither mapped nor excluded by E03-REQ-03, with its count.
 - **Rule:** The plugin logs a null status as `null`.
 - **Why:** The six excluded statuses become implicit. A status Oscar adds later stays out until the plugin maps it.
+- **Amended by:** E05-REQ-13 to -22 (2026-12-23): several root types, from `COA_PARIS1_ROOT_ACTIVITY_TYPES`, each label matching exactly one row; the plugin also logs, per type label, the count of activities only their type leaves out.
 
 ### AD-30 — Derived keys from Oscar ids and the mapped role
 - **Binds:** E03
@@ -264,6 +265,7 @@ Local IDs continue above E02's AD-27.
 - **Prevents:** a mapping that differs between environments without a commit; settings that encode institution meaning.
 - **Rule:** The status, role, identifier and currency tables are constants in `coa_paris1`.
 - **Rule:** Only the root activity type label is a setting, because its row is data that each Oscar copy holds.
+- **Amended by:** E05-REQ-13 to -22 (2026-12-23): the setting is a JSON list of root labels, `COA_PARIS1_ROOT_ACTIVITY_TYPES`; the old name is refused.
 
 ### AD-36 — Disciplines become `erc` subjects
 - **Binds:** E03

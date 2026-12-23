@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from coa_paris1.mapping import (
     CURRENCIES,
-    DEFAULT_ROOT_ACTIVITY_TYPE,
+    DEFAULT_ROOT_ACTIVITY_TYPES,
     ORGANISATION_ROLES,
     PERSON_ROLES,
     STATUSES,
@@ -22,7 +22,7 @@ EXCLUDED_LABELS = ["Brouillon", "Montage", "Justifié", "Identifié", "Transfér
 
 WORDS = sorted(
     {
-        DEFAULT_ROOT_ACTIVITY_TYPE,
+        *DEFAULT_ROOT_ACTIVITY_TYPES,
         *(status.label for status in STATUSES.values()),
         *CURRENCIES,
         *PERSON_ROLES,
