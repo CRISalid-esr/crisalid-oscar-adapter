@@ -113,3 +113,4 @@ Bound by the initiative's INV-1, INV-4, INV-5, INV-6 and INV-8.
 - Decision (2026-12-15): The real-data checks run against a local copy of Paris 1's Oscar, not on the Paris 1 Oscar VM. Production deployment on the VM is outside this epic.
 - Decision (2026-12-15): Epic 4 waits on story 3.2, because its SC-4 check needs type 25 files from a real Paris 1 refresh.
 - Decision (2026-12-18): Superseded by epic E05 after the initiative acceptance test: `projectmember` links are no longer read, work package participations lose their funding key, principal investigators also get `requester` participations on their fundings, and the two structure roles become `host_structure` and `managing_structure`.
+- Decision (2026-12-23): Superseded by epic E05, story 5.3: the type scope of E03-REQ-02 accepts several roots, by default "Subventions" and "Appels à projets internes", set by `COA_PARIS1_ROOT_ACTIVITY_TYPES`.

@@ -39,7 +39,7 @@ after = [{ epic = 2, needs = "file version records and read-only Oscar file acce
 id = 5
 slug = "epic-acceptance-fixes"
 title = "Initiative acceptance findings fixed"
-description = "Structure organisation roles carry *_structure names, Paris 1 principal investigators are requesters of their fundings with people taken from activities only, and a versioned anonymised target-model document shows funding dates and every participation; the model moves to 0.3.0."
+description = "Structure organisation roles carry *_structure names, Paris 1 principal investigators are requesters of their fundings with people taken from activities only, and a versioned anonymised target-model document shows funding dates and every participation; the model moves to 0.3.0. Paris 1 internal calls for projects enter the scope."
 covers = ["E05"]
 okrs = ["SC-1"]
 after = [{ epic = 3, needs = "the Paris 1 plugin, its participation and organisation role mapping, and a real Paris 1 refresh" }]

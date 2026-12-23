@@ -42,7 +42,7 @@ IDs and handles are taken verbatim from the spine's Capability map.
 | E02 | Oscar reading and refresh: read-only Oscar model, plugin interface and loader, Typer CLI, snapshot comparison, soft deletes, run locks, run table, test-only stub plugin | epic-oscar-reading-and-refresh | SC-2, SC-3 |
 | E03 | Paris 1 and proof of no institution logic: Paris 1 plugin, stub second institution run in CI | epic-paris1-plugin | SC-1, SC-2, SC-3 |
 | E04 | LLM extraction: `coa extract generate` for the project description in three variants (public, internal, generated), each per language, written to the target tables without human review | epic-llm-extraction | SC-4 |
-| E05 | Acceptance fixes: structure role names, principal investigators as funding requesters, people from activities only, versioned anonymised target-model document; model 0.3.0 | epic-acceptance-fixes | SC-1 |
+| E05 | Acceptance fixes: structure role names, principal investigators as funding requesters, people from activities only, versioned anonymised target-model document, Paris 1 internal calls for projects in scope; model 0.3.0 | epic-acceptance-fixes | SC-1 |
 
 ## Invariants
 

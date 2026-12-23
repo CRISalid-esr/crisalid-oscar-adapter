@@ -1,4 +1,4 @@
-# Stories of epic 5, in build order. One code lane: both touch the coa.target vocabularies and coa_paris1.
+# Stories of epic 5, in build order. One code lane: all touch coa_paris1; 1 and 2 share the coa.target vocabularies.
 
 [[entry]]
 id = 1
@@ -29,4 +29,20 @@ references = ["architecture — _bmad-output/initiative-crisalid-oscar-adapter/t
 after = [1]
 hitl = true
 risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Paris 1 internal calls for projects are in the COA scope"
+description = "The Paris 1 scope accepts several root activity types, by default \"Subventions\" and \"Appels à projets internes\", so internal calls and their projects reach the target tables. Each refresh logs how many activities the type filter alone left out, per type."
+verify = "On fixtures, a refresh with the default roots writes an activity typed under \"Appels à projets internes\" and its project, overlapping roots give the same records once, an empty list, a blank label, the old setting or a root label without exactly one match fails the run with nothing written, and the log counts type exclusions per label, null included; on a local copy of Paris 1's Oscar, a person finds the reported internal-call activity and its project in the target tables."
+covers = ["E05-REQ-13", "E05-REQ-14", "E05-REQ-15", "E05-REQ-16", "E05-REQ-17", "E05-REQ-18", "E05-REQ-19", "E05-REQ-20", "E05-REQ-21", "E05-REQ-22"]
+okrs = ["SC-1"]
+invariants = ["INV-4", "INV-5", "INV-8"]
+context = ["_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-acceptance-fixes/epic-acceptance-fixes.md", "_bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/arch-epic-paris1-plugin/arch-epic-paris1-plugin.md", "institutions/paris1/src/coa_paris1/__init__.py", "institutions/paris1/src/coa_paris1/settings.py", "institutions/paris1/src/coa_paris1/mapping.py", "institutions/paris1/src/coa_paris1/plugin.py", "src/coa/cli.py", "tests/institutions/paris1/test_mapping.py", "tests/institutions/paris1/test_refresh.py", "tests/institutions/paris1/test_no_institution_in_coa.py", "tests/institutions/paris1/paris1_rows.sql"]
+references = ["architecture — _bmad-output/initiative-crisalid-oscar-adapter/tickets/epic-paris1-plugin/arch-epic-paris1-plugin/arch-epic-paris1-plugin.md (Story seam contracts, Component and state flows, AD-29, AD-35, amended by E05-REQ-13 to E05-REQ-22)"]
+after = [2]
+hitl = true
+risk = "medium"
 refine = true
