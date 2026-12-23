@@ -1,4 +1,5 @@
-"""`coa refresh` end to end with `COA_INSTITUTION=paris1` (E03-REQ-01, SC-3, INV-6, INV-8).
+"""`coa refresh` end to end with `COA_INSTITUTION=paris1` (E03-REQ-01, E05-REQ-13 to
+-22, SC-3, INV-6, INV-8).
 
 Each test changes to a temporary directory, so a developer `.env` is never read. Rows are
 synthetic (INV-4). Every run's stdout is checked to be JSON lines sharing one `run_id`.
@@ -29,6 +30,8 @@ from tests.conftest import OscarDatabase, TargetDatabase
 
 ROWS_SQL = Path(__file__).with_name("paris1_rows.sql")
 SOURCE_SYSTEM = "oscar-test"
+ROOT_TYPES = "COA_PARIS1_ROOT_ACTIVITY_TYPES"
+OLD_ROOT_TYPE = "COA_PARIS1_ROOT_ACTIVITY_TYPE"
 
 
 @dataclass(frozen=True)
@@ -76,7 +79,8 @@ def env(
         "COA_CDB_ROLE",
         "COA_OSCAR_TIMEZONE",
         "COA_MAX_DELETE_RATIO",
-        "COA_PARIS1_ROOT_ACTIVITY_TYPE",
+        ROOT_TYPES,
+        OLD_ROOT_TYPE,
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("COA_INSTITUTION", "paris1")
@@ -110,12 +114,13 @@ def _counts_of(run: Any) -> dict[str, dict[str, int]]:
 # E03-REQ-01, INV-6: the entry point loads through coa.institutions
 def test_paris1_loads_by_name(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("COA_PARIS1_ROOT_ACTIVITY_TYPE", raising=False)
+    monkeypatch.delenv(ROOT_TYPES, raising=False)
+    monkeypatch.delenv(OLD_ROOT_TYPE, raising=False)
     factory = load_plugin("paris1")
     assert factory is coa_paris1.create_plugin
     plugin = factory()
     assert isinstance(plugin, Paris1Plugin)
-    assert plugin.root_activity_type == "Subventions"
+    assert plugin.root_activity_types == ("Subventions", "Appels à projets internes")
 
 
 # SC-3, INV-8: refresh end to end, then an unchanged rerun changes nothing
@@ -166,36 +171,108 @@ def test_paris1_refresh_end_to_end_and_idempotent(env: Env) -> None:
     assert (runs[1].created, runs[1].updated, runs[1].deleted, runs[1].restored) == (0, 0, 0, 0)
 
 
-DUPLICATE_ROOT = (
-    "INSERT INTO activitytype (id, status, label, lft, rgt) VALUES (4, 1, 'Subventions', 7, 8)"
-)
-MISSING_ROOT = "UPDATE activitytype SET label = 'Autre' WHERE id = 1"
-
-
-# AD-29: root label missing or duplicated, or a blank setting, fails the run without writing
-@pytest.mark.parametrize("defect", ["missing", "duplicated", "blank"])
-def test_root_type_problems_fail_the_run(
-    env: Env, monkeypatch: pytest.MonkeyPatch, defect: str
-) -> None:
-    if defect == "missing":
-        env.oscar.execute(MISSING_ROOT)
-    elif defect == "duplicated":
-        env.oscar.execute(DUPLICATE_ROOT)
-    else:
-        monkeypatch.setenv("COA_PARIS1_ROOT_ACTIVITY_TYPE", "   ")
+def _failed_without_writing(env: Env) -> str:
+    """Run `coa refresh`, check it fails and leaves the target tables as they are; its error."""
+    before = env.by_key()
     code, output, run_id, _ = _run()
     assert code == 1, output
+    assert env.by_key() == before
+    run = env.runs()[-1]
+    assert (run.id, run.status, run.counts) == (run_id, "failed", {})
+    assert isinstance(run.error, str)
+    return run.error
+
+
+# E05-REQ-19, -20, AD-29: a root label that does not match one type exactly fails the run
+@pytest.mark.parametrize(
+    ("defect", "matches"),
+    [
+        ("UPDATE activitytype SET label = 'Autre' WHERE id = 4", 0),
+        (
+            "INSERT INTO activitytype (id, status, label, lft, rgt) "
+            "VALUES (6, 1, 'Appels à projets internes', 11, 12)",
+            2,
+        ),
+        ("UPDATE activitytype SET label = 'Appels à projets internes ' WHERE id = 4", 0),
+    ],
+    ids=["missing", "duplicated", "trailing-space"],
+)
+def test_root_label_problems_fail_the_run(env: Env, defect: str, matches: int) -> None:
+    code, output, _, _ = _run()
+    assert code == 0, output
+    assert env.counts()["funding"] == 6
+    env.oscar.execute(defect)
+    error = _failed_without_writing(env)
+    assert error.startswith("RootActivityTypeError: ")
+    assert f"'Appels à projets internes' matches {matches} " in error
+
+
+# E05-REQ-16, -17: an invalid list fails the run with the setting's name
+@pytest.mark.parametrize("value", ["[]", '["Subventions", "  "]', "Subventions", '"Subventions"'])
+def test_invalid_root_types_fail_the_run(
+    env: Env, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv(ROOT_TYPES, value)
+    error = _failed_without_writing(env)
     assert sum(env.counts().values()) == 0
-    (run,) = env.runs()
-    assert run.id == run_id
-    assert run.status == "failed"
-    assert run.counts == {}
-    if defect == "blank":
-        assert run.error.startswith("ValidationError: ")
-        assert "root_activity_type" in run.error
+    assert error.startswith("ValidationError: ")
+    assert ROOT_TYPES in error
+
+
+# E05-REQ-18: the replaced setting is refused wherever it is set
+@pytest.mark.parametrize("case", ["environment", "dotenv", "empty", "beside-new"])
+def test_replaced_setting_fails_the_run(
+    env: Env, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str
+) -> None:
+    if case == "dotenv":
+        (tmp_path / ".env").write_text(f"{OLD_ROOT_TYPE}=Subventions\n", encoding="utf-8")
     else:
-        assert run.error.startswith("RootActivityTypeError: ")
-        assert "'Subventions'" in run.error
+        monkeypatch.setenv(OLD_ROOT_TYPE, "" if case == "empty" else "Subventions")
+    if case == "beside-new":
+        monkeypatch.setenv(ROOT_TYPES, '["Subventions"]')
+    error = _failed_without_writing(env)
+    assert sum(env.counts().values()) == 0
+    assert error.startswith("ValidationError: ")
+    assert ROOT_TYPES in error
+
+
+# E05-REQ-21, -22: the refresh log holds type labels and counts only
+def test_type_exclusions_in_the_refresh_log(env: Env) -> None:
+    env.oscar.execute(
+        "INSERT INTO activity (id, status, label, project_id, activitytype_id) VALUES "
+        "(100, 200, 'Prestation terminée', 4, 3), (101, 101, 'Sans projet', NULL, 3), "
+        "(102, 0, 'Statut non mappé', 4, NULL)"
+    )
+    code, output, _, events = _run()
+    assert code == 0, output
+    lines = [e for e in events if e["event"] == "activities out of root types"]
+    assert [(e["activity_type"], e["count"]) for e in lines] == [("Prestations", 2), ("null", 1)]
+    for line in lines:
+        assert set(line) == {"event", "level", "timestamp", "run_id", "activity_type", "count"}
+
+
+# INV-8: widening the scope keeps every key and deletes nothing
+def test_widened_scope_keeps_existing_records(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    env.oscar.execute(
+        "INSERT INTO project (id, label) VALUES (10, 'Projet Epsilon');"
+        "INSERT INTO activity (id, status, project_id, activitytype_id) VALUES "
+        "(100, 101, 10, 4), (101, 200, 10, 5)"
+    )
+    monkeypatch.setenv(ROOT_TYPES, '["Subventions"]')
+    code, output, _, _ = _run()
+    assert code == 0, output
+    before = env.by_key()
+
+    monkeypatch.delenv(ROOT_TYPES)
+    code, output, _, _ = _run()
+    assert code == 0, output
+    after = env.by_key()
+    added = {"oscar:project:10", "oscar:activity:100", "oscar:activity:101"}
+    assert set(after) - set(before) == added
+    for key, row in before.items():
+        assert after[key] == row, key
+    assert all(row.deleted_at is None for row in after.values())
+    assert _counts_of(env.runs()[1]) == {"project": {"created": 1}, "funding": {"created": 2}}
 
 
 # A project-level participation that the activity links no longer give, as a projectmember

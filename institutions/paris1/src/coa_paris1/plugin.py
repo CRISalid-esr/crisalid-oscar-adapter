@@ -1,7 +1,7 @@
 """`Paris1Plugin`: Paris 1's Oscar scope as target records.
 
-Scope (AD-29): an activity is in scope when its project is set, its type is the root type or
-one of its descendants, and its status is one of the 14 mapped statuses. Work packages,
+Scope (AD-29): an activity is in scope when its project is set, its type is one of the root
+types or a descendant of one, and its status is one of the 14 mapped statuses. Work packages,
 participations and organisation roles hang off the in-scope activities; persons and
 organisations are the closure of what those reference (AD-32).
 """
@@ -14,7 +14,7 @@ from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Any
 
 import structlog
-from sqlalchemy import Select, or_, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import QueryableAttribute, Session, defer, selectinload
 
 from coa.oscar import (
@@ -79,7 +79,7 @@ log = structlog.get_logger("coa_paris1")
 
 
 class RootActivityTypeError(LookupError):
-    """The root activity type label matches no `activitytype` row, or several."""
+    """A root activity type label matches no `activitytype` row, or several."""
 
     def __init__(self, label: str, matches: int) -> None:
         super().__init__(
@@ -96,8 +96,8 @@ def _key(entity: str, oscar_id: int) -> str:
 class Paris1Plugin:
     """Maps the in-scope activities of Paris 1's Oscar (E03-REQ-02 to -22)."""
 
-    def __init__(self, root_activity_type: str) -> None:
-        self.root_activity_type = root_activity_type
+    def __init__(self, root_activity_types: Sequence[str]) -> None:
+        self.root_activity_types = tuple(root_activity_types)
 
     def transform(self, session: Session) -> TargetSnapshot:
         activities = self._in_scope(session)
@@ -122,28 +122,38 @@ class Paris1Plugin:
         )
 
     def _subtree(self, session: Session) -> list[int]:
-        """Ids of the root type and its descendants (nested set, root included)."""
-        roots = session.scalars(
-            select(ActivityType).where(ActivityType.label == self.root_activity_type)
-        ).all()
-        if len(roots) != 1:
-            raise RootActivityTypeError(self.root_activity_type, len(roots))
-        (root,) = roots
+        """Ids of the root types and their descendants (nested set, roots included).
+
+        Each id comes once, nested roots included (E05-REQ-14).
+        """
+        roots: list[ActivityType] = []
+        for label in self.root_activity_types:
+            matches = session.scalars(select(ActivityType).where(ActivityType.label == label)).all()
+            if len(matches) != 1:
+                raise RootActivityTypeError(label, len(matches))
+            roots.extend(matches)
         return list(
             session.scalars(
                 select(ActivityType.id).where(
-                    ActivityType.lft >= root.lft, ActivityType.rgt <= root.rgt
+                    or_(
+                        *(
+                            and_(ActivityType.lft >= root.lft, ActivityType.rgt <= root.rgt)
+                            for root in roots
+                        )
+                    )
                 )
             )
         )
 
     def _in_scope(self, session: Session) -> list[Activity]:
-        """In-scope activities by id; logs the count of each unmapped, non-excluded status."""
+        """In-scope activities by id; logs the count of each unmapped, non-excluded status and
+        of each activity type left out."""
+        subtree = self._subtree(session)
         candidates = session.scalars(
             select(Activity)
             .where(
                 Activity.project_id.is_not(None),
-                Activity.activitytype_id.in_(self._subtree(session)),
+                Activity.activitytype_id.in_(subtree),
             )
             .options(
                 selectinload(Activity.project).selectinload(Project.disciplines),
@@ -164,6 +174,7 @@ class Paris1Plugin:
                 status="null" if status is None else status,
                 count=count,
             )
+        _log_type_exclusions(session, subtree)
         return [a for a in candidates if a.status in STATUSES]
 
     def _projects(self, activities: Sequence[Activity]) -> list[ProjectRecord]:
@@ -275,6 +286,28 @@ class Paris1Plugin:
                 )
             )
         return records
+
+
+def _log_type_exclusions(session: Session, subtree: Sequence[int]) -> None:
+    """Log, per type label, the count of activities only their type leaves out: project set and
+    status mapped (E05-REQ-21, -22). No type is logged as `null`."""
+    rows = session.execute(
+        select(ActivityType.label, func.count(Activity.id))
+        .select_from(Activity)
+        .outerjoin(ActivityType, Activity.activitytype_id == ActivityType.id)
+        .where(
+            Activity.project_id.is_not(None),
+            Activity.status.in_(STATUSES),
+            or_(Activity.activitytype_id.is_(None), Activity.activitytype_id.not_in(subtree)),
+        )
+        .group_by(ActivityType.label)
+    ).all()
+    for label, count in sorted(rows, key=lambda row: (row[0] is None, row[0] or "")):
+        log.info(
+            "activities out of root types",
+            activity_type="null" if label is None else label,
+            count=count,
+        )
 
 
 @dataclass(frozen=True)

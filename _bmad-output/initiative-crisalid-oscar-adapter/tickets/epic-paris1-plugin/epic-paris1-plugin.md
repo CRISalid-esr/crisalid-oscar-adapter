@@ -17,6 +17,7 @@ companions:
 after: [epic-oscar-reading-and-refresh]
 refined: true
 risk: medium
+status: done
 ---
 
 # Paris 1 plugin and proof of no institution logic
